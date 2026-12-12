@@ -4,6 +4,5 @@ name=BATTERY HEALTH CHECKER
 version=v4.5.6-KSU-NEXT
 versionCode=456
 author=Joe
-description=v4.5.6: Improved haptic synchronization with the charging animation. Restored the original dot-matrix text style. Fixed charging animation stuttering for smoother playback compared to the previous build.
+description=v4.5.6:
 banner=banner.png
-
