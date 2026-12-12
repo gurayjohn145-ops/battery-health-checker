@@ -1,0 +1,45 @@
+name: Release module
+
+# Upload / commit to main -> if module.prop has a NEW version, a GitHub Release with the
+# flashable zip is created and update.json is refreshed, so KernelSU shows "update available".
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build zip, update.json and notes
+        id: build
+        run: bash .github/scripts/build_release.sh
+
+      - name: Create release (skipped if this version already exists)
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.build.outputs.tag }}" >/dev/null 2>&1; then
+            echo "::notice::Release ${{ steps.build.outputs.tag }} already exists - bump version and versionCode in module.prop to publish a new one."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+          else
+            gh release create "${{ steps.build.outputs.tag }}" "dist/${{ steps.build.outputs.zip }}" \
+              --title "Battery Health Checker ${{ steps.build.outputs.tag }}" \
+              --notes-file dist/notes.md --target "${{ github.sha }}"
+            echo "created=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish update.json (only after the zip is online)
+        if: steps.rel.outputs.created == 'true'
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.json
+          git diff --cached --quiet || git commit -m "update.json for ${{ steps.build.outputs.tag }}"
+          git push

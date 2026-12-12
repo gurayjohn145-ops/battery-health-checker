@@ -30,6 +30,13 @@ real battery health from measured charge sessions, and shows it in a dot-matrix 
 2. Flash it in your root manager (Modules > Install from storage), then reboot.
 3. Open the module's **WebUI**, or tap **Action** for the run process.
 
+## Updates (GitHub Releases)
+
+Releases are automatic. Bump `version` and `versionCode` in `module.prop`, add a `## vX.Y.Z` section at the top of
+`CHANGELOG.md`, then push to `main`. The *Release module* workflow builds the flashable zip, publishes a GitHub Release
+and refreshes `update.json`, so KernelSU / KernelSU Next shows an update for installed copies.
+Install from the **Releases** zip (it carries the `updateJson=` line that makes update detection work).
+
 ## Settings
 
 Most options are in the WebUI settings. They are stored in `/data/adb/oplus_batt_pro/config.env`:
