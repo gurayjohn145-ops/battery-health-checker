@@ -6,6 +6,21 @@ real battery health from measured charge sessions, and shows it in a dot-matrix 
 > Developed and tested on a **realme GT Neo 3 (150 W, dual-cell)** running a **ColorOS 17 / Android 17 port** (OPPO Find X8 base).
 > Other OPlus devices may work, but have not been tested. Health and per-app figures are **estimates**.
 
+## Screenshots
+
+<table align="center">
+  <tr>
+    <td align="center" width="33%"><img src="docs/screens/dashboard-dark.jpg" alt="Dashboard (dark)"><br><sub><b>Dashboard</b> · dark</sub></td>
+    <td align="center" width="33%"><img src="docs/screens/dashboard-light.jpg" alt="Dashboard (light)"><br><sub><b>Dashboard</b> · light</sub></td>
+    <td align="center" width="33%"><img src="docs/screens/wh-logs.jpg" alt="Charge session logs"><br><sub><b>WH LOGS</b> · charge sessions</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screens/drain-log.jpg" alt="Drain log"><br><sub><b>DRAIN</b> · 24 h drain log</sub></td>
+    <td align="center" width="33%"><img src="docs/screens/apps-usage.jpg" alt="Apps by screen time"><br><sub><b>DRAIN</b> · apps by time</sub></td>
+    <td></td>
+  </tr>
+</table>
+
 ## Features
 
 - **Battery health** from measured energy per charge session (edge-to-edge Wh method), with dual-cell support.
