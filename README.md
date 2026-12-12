@@ -1,0 +1,66 @@
+# Battery Health Checker (KernelSU module)
+
+A root module for **OPlus / ColorOS / realme / OnePlus** phones that reads the battery management system, estimates
+real battery health from measured charge sessions, and shows it in a dot-matrix "Nothing-style" WebUI.
+
+> Developed and tested on a **realme GT Neo 3 (150 W, dual-cell)** running a **ColorOS 17 / Android 17 port** (OPPO Find X8 base).
+> Other OPlus devices may work, but have not been tested. Health and per-app figures are **estimates**.
+
+## Features
+
+- **Battery health** from measured energy per charge session (edge-to-edge Wh method), with dual-cell support.
+- **Live telemetry**: power, current, voltage, temperature, cycle count, design capacity.
+- **Charge session log** (last 60 sessions): range, Wh, duration, health estimate.
+- **Drain log** (DRAIN tab): 24 h dot chart, average drain, screen-on vs screen-off drain, average current and temperature,
+  recent discharge sessions.
+- **Apps tab**: which apps (system apps included) use the most battery and the most screen time, for
+  CHARGE / 24 H / DAY / WEEK / MONTH.
+- **Run process** (Action button): full-screen scan with dot-matrix animation, haptics and sound. Sound follows the
+  system media volume and vibration uses the system's own strength; nothing is forced to maximum.
+- Works with the background daemon, so charging is recorded **even when the root manager is closed**.
+
+## Requirements
+
+- Root with **KernelSU / KernelSU Next / SukiSU / APatch** (a manager that supports module WebUI).
+- An OPlus-style battery interface (`/sys/class/oplus_chg/battery` or `/sys/class/power_supply/battery`).
+
+## Install
+
+1. Download the latest zip from **Releases**.
+2. Flash it in your root manager (Modules > Install from storage), then reboot.
+3. Open the module's **WebUI**, or tap **Action** for the run process.
+
+## Settings
+
+Most options are in the WebUI settings. They are stored in `/data/adb/oplus_batt_pro/config.env`:
+
+| Key | Values | Meaning |
+|---|---|---|
+| `DUAL_MODE` | `auto` / `on` / `off` | Treat the battery as dual-cell |
+| `TEMP_OFFSET` | `-15` to `15` | Temperature correction in degrees C |
+| `DESIGN_MAH` | `0` or `1000`-`20000` | Design capacity per cell (0 = auto) |
+| `VIBRATE` | `1` / `0` | Run-process haptics |
+| `SOUND` | `1` / `0` | Run-process sound |
+| `DRAINLOG` | `1` / `0` | Drain, per-app and screen-time logging (`0` stops all of it) |
+
+## How it works
+
+- `bin/pwr_daemon.sh` runs from boot. It integrates charging energy every 2 s while charging and every 5 s when idle, and
+  samples the drain log once a minute.
+- `bin/apps_stats.sh` runs every 15 minutes in the background: it reads Android's own per-app power estimate
+  (`dumpsys batterystats`) and usage statistics (`dumpsys usagestats`).
+- `bin/get_stats.sh` builds the JSON the WebUI reads.
+- All data stays on the device in `/data/adb/oplus_batt_pro`. The module makes **no network requests**.
+
+## Troubleshooting
+
+- **No per-app data**: some ROMs print `dumpsys` differently. A sample is saved to
+  `/data/adb/oplus_batt_pro/appdbg.txt`; attach it to an issue.
+- **Phone feels warm**: set `DRAINLOG=0` and reboot to stop all background logging.
+- **Uninstall** removes `/data/adb/oplus_batt_pro` (history and logs).
+
+## Credits and license
+
+Author: Joe. Released under the [MIT License](LICENSE).
+"Nothing" is a trademark of Nothing Technology Limited. This project only imitates the dot-matrix look and is not
+affiliated with or endorsed by Nothing.

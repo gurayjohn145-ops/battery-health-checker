@@ -1,0 +1,2654 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>BATTERY HEALTH CHECKER</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700;800&family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@1,6..72,400&display=swap" rel="stylesheet" />
+<style>
+  :root,
+  [data-theme="dark"] {
+    --bg: #000000;
+    --surface: #171717;
+    --surface-sub: #0D0D0D;
+    --grey: #2A2A2A;
+    --light: #5A5A5A;
+    --fg: #FFFFFF;
+    --fg-muted: #8C8C8C;
+    --fg-dim: #5A5A5A;
+    --border: #2A2A2A;
+    --border-strong: #404040;
+    --inv-bg: #FFFFFF;
+    --inv-fg: #000000;
+    --signal-red: #D71921;
+    --glass: rgba(23, 23, 23, 0.88);
+    --dotfield: #FFFFFF;
+  }
+
+  [data-theme="light"] {
+    --bg: #F4F4F4;
+    --surface: #FFFFFF;
+    --surface-sub: #FAFAFA;
+    --grey: #E5E5E5;
+    --light: #8E8E8E;
+    --fg: #000000;
+    --fg-muted: #5A5A5A;
+    --fg-dim: #8E8E8E;
+    --border: #DCDCDC;
+    --border-strong: #B8B8B8;
+    --inv-bg: #000000;
+    --inv-fg: #FFFFFF;
+    --signal-red: #D71921;
+    --glass: rgba(255, 255, 255, 0.9);
+    --dotfield: #0B0B0B;
+  }
+
+  :root {
+    --font-dot: 'Doto', 'Geist Mono', ui-monospace, monospace;
+    --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-editorial: 'Newsreader', Georgia, serif;
+    --r-card: 20px;
+    --r-inner: 12px;
+    --r-pill: 999px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  .dot-field {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image: radial-gradient(circle, var(--dotfield) 1.3px, transparent 1.4px);
+    background-size: 36px 36px;
+    background-position: 18px 18px;
+    opacity: 0.42;
+    transform: translateZ(0);          /* own compositor layer: never re-rastered by the animations above it */
+  }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 14px 14px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px;
+    gap: 8px;
+  }
+
+  .brand-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .brand-title {
+    font-family: var(--font-dot);
+    font-weight: 800;
+    font-size: 16px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .signal-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--signal-red);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .signal-dot.pulse {
+    animation: signalPulse 1.4s infinite ease-in-out;
+  }
+
+  @keyframes signalPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.25; transform: scale(0.78); }
+  }
+
+  .brand-sub {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+  }
+
+  .theme-switch {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    padding: 2px;
+  }
+
+  .theme-btn {
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 4px 9px;
+    border-radius: var(--r-pill);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .theme-btn.active {
+    background: var(--inv-bg);
+    color: var(--inv-fg);
+  }
+
+  .pill-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    padding: 3px;
+    gap: 3px;
+  }
+
+  .pill-tab {
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 7px 6px;
+    border-radius: var(--r-pill);
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .pill-tab.active {
+    background: var(--inv-bg);
+    color: var(--inv-fg);
+  }
+
+  .card {
+    background: var(--glass);
+    border: 1px solid var(--border);
+    border-radius: var(--r-card);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card.charging-card {
+    border-color: var(--signal-red);
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .kicker {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tag-pill {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 3px 9px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sub);
+    color: var(--fg);
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .tag-pill.live-red {
+    border-color: var(--signal-red);
+    color: var(--fg);
+  }
+
+  .hero-split {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .hero-readout {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .dot-hero-num {
+    font-family: var(--font-dot);
+    font-weight: 800;
+    font-size: 40px;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dot-hero-num .unit {
+    font-size: 22px;
+    color: var(--fg-muted);
+    margin-left: 2px;
+  }
+
+
+  /* Hero number: every dot-matrix character runs a staggered "pulse wave".
+     transform + opacity only -> runs on the compositor thread at the display refresh rate. */
+  .dot-hero-num .hc {
+    display: inline-block;
+    will-change: transform, opacity;
+    animation: heroRun 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation-delay: calc(var(--i, 0) * 0.17s);
+  }
+  @keyframes heroRun {
+    0%   { transform: translateY(0) scale(1);       opacity: 1; }
+    7%   { transform: translateY(-5px) scale(1.1);  opacity: 1; }
+    16%  { transform: translateY(1px) scale(0.97);  opacity: 0.55; }
+    26%  { transform: translateY(0) scale(1);       opacity: 1; }
+    100% { transform: translateY(0) scale(1);       opacity: 1; }
+  }
+
+  /* "Run process" sequence (same stages as the Action screen): the wave is paused while it plays */
+  .dot-hero-num { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .dot-hero-num.seq .hc { animation: none; transform-origin: 50% 80%; }
+  .hero-sweep {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1;
+    height: 10px;
+    white-space: pre;
+    overflow: hidden;
+    color: var(--fg-muted);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  .hero-sweep.on { opacity: 1; }
+  /* decorative infinite CSS animations make the main thread re-style the page on EVERY frame, even when scrolled
+     out of view; the page pauses them while they are off-screen so the canvas animation gets the whole frame budget */
+  .dot-hero-num.paused .hc, .signal-dot.pulse.paused, .rs.act .mk.paused { animation-play-state: paused; }
+
+  /* Settings card */
+  .set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+  .set-row:first-of-type { border-top: none; padding-top: 4px; }
+  .set-label { font-size: 13px; color: var(--fg); min-width: 0; }
+  .set-label small {
+    display: block;
+    margin-top: 3px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--fg-muted);
+    letter-spacing: 0.02em;
+  }
+  .set-ctl { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .set-ctl .theme-btn { padding: 6px 11px; }
+  .step-btn, .set-go {
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .set-go { width: auto; padding: 0 12px; border-radius: var(--r-pill); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; }
+  .step-btn:active, .set-go:active { background: var(--inv-bg); color: var(--inv-fg); }
+  .set-val { font-family: var(--font-mono); font-size: 13px; font-weight: 600; min-width: 54px; text-align: center; }
+  .set-input {
+    width: 74px;
+    background: var(--surface-sub);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-pill);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    padding: 6px 10px;
+    text-align: center;
+  }
+
+  .delta-trend {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .delta-trend .red-txt {
+    color: var(--signal-red);
+    font-weight: 700;
+  }
+
+  .glyph-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .glyph-circle {
+    width: 116px;
+    height: 116px;
+    border-radius: 50%;
+    background: #000000;
+    border: 1px solid var(--border-strong);
+    padding: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+  }
+
+  .glyph-cv {
+    display: block;
+    width: 100%;
+    height: 100%;
+    will-change: transform;
+  }
+
+  .glyph-caption {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+  }
+
+  .matrix-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .m-box {
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: var(--r-inner);
+    padding: 10px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .m-box.active-box {
+    border-color: var(--fg);
+  }
+
+  .m-lbl {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+  }
+
+  .m-num {
+    font-family: var(--font-dot);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-sub {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--fg-muted);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .sensor-card {
+    background: var(--glass);
+    border: 1px solid var(--border);
+    border-radius: var(--r-card);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .sensor-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .dot-icon-9x9 {
+    width: 22px;
+    height: 22px;
+    display: block;
+  }
+
+  .sensor-val {
+    font-family: var(--font-dot);
+    font-size: 25px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sensor-foot {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--fg-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .wave-strip {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 22px;
+    padding-top: 4px;
+  }
+
+  .wave-bar {
+    flex: 1;
+    background: var(--fg-dim);
+    border-radius: 99px;
+    min-height: 3px;
+    transition: height 0.25s ease, background-color 0.25s ease;
+  }
+
+  .wave-bar.latest {
+    background: var(--signal-red);
+  }
+
+  .tank-head {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .dot-progress {
+    display: grid;
+    grid-template-columns: repeat(25, 1fr);
+    gap: 3px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface-sub);
+  }
+
+  .dot-progress.cols-10 {
+    grid-template-columns: repeat(10, 1fr);
+  }
+
+  .p-seg {
+    height: 8px;
+    border-radius: 50%;
+    background: var(--grey);
+    transition: background-color 0.2s ease;
+  }
+
+  .p-seg.filled {
+    background: var(--fg);
+  }
+
+  .p-seg.head-red {
+    background: var(--signal-red);
+  }
+
+  .spec-rows {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+  }
+
+  .spec-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+
+  .spec-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .spec-k {
+    color: var(--fg-muted);
+    font-family: var(--font-sans);
+  }
+
+  .spec-v {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stream-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 155px;
+    overflow: hidden;
+  }
+
+  .stream-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-inner);
+    background: var(--surface-sub);
+    animation: slideIn 0.22s ease;
+    gap: 8px;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .stream-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--fg);
+    min-width: 0;
+  }
+
+  .stream-time {
+    color: var(--fg-muted);
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+
+  .hist-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-inner);
+    background: var(--surface-sub);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .hist-meta {
+    color: var(--fg-muted);
+    font-size: 10px;
+    margin-top: 2px;
+  }
+
+  .hist-score {
+    font-family: var(--font-dot);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--fg);
+    text-align: right;
+  }
+
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .btn {
+    border-radius: var(--r-pill);
+    padding: 12px 14px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 0.1s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .btn:active {
+    transform: scale(0.97);
+  }
+
+  .btn-primary {
+    background: var(--inv-bg);
+    color: var(--inv-fg);
+    border: 1px solid var(--inv-bg);
+  }
+
+  .btn-outline {
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border-strong);
+  }
+
+  .editorial-foot {
+    text-align: center;
+    padding: 6px 8px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .editorial-quote {
+    font-family: var(--font-editorial);
+    font-style: italic;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+
+  .editorial-spec {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%) translateY(70px);
+    background: var(--inv-bg);
+    color: var(--inv-fg);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    padding: 9px 16px;
+    border-radius: var(--r-pill);
+    opacity: 0;
+    transition: all 0.22s ease;
+    z-index: 99;
+    white-space: nowrap;
+    max-width: 92vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .toast.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+  }
+
+
+  /* Charge animation card */
+  .ca-tags { display: inline-flex; gap: 6px; align-items: center; }
+  .ca-cv { display: block; width: 100%; aspect-ratio: 45 / 21; will-change: transform; touch-action: manipulation; contain: strict; }
+
+  /* ===== RUN PROCESS (opened by Action) : full-screen Nothing dot-matrix scan ===== */
+  .run {
+    position: fixed; inset: 0; z-index: 80;
+    display: none;
+    align-items: center; justify-content: center;
+    padding: 16px;
+    background: var(--bg);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  .run.on { display: flex; }
+  .run.show { opacity: 1; }
+  .run::before {                      /* same dot field as the page */
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(circle, var(--dotfield) 1.3px, transparent 1.4px);
+    background-size: 36px 36px; background-position: 18px 18px; opacity: 0.42;
+  }
+  .run-card {
+    position: relative; width: 100%; max-width: 440px;
+    background: var(--glass); border: 1px solid var(--border-strong); border-radius: var(--r-card);
+    padding: 18px 16px 16px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .run-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .run-title { font-family: var(--font-dot); font-weight: 800; font-size: 16px; letter-spacing: 0.08em; display: flex; align-items: center; gap: 8px; }
+  .run-sub { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; color: var(--fg-muted); text-transform: uppercase; margin-top: 3px; }
+  .run-rule { height: 0; border-top: 1px dashed var(--border-strong); }
+  .run-stages { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+  .rs { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); transition: color 0.2s ease; }
+  .rs .mk { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--fg-dim); flex-shrink: 0; transition: background-color 0.2s ease, border-color 0.2s ease; }
+  .rs b { font-weight: 700; letter-spacing: 0.08em; min-width: 52px; }
+  .rs span { color: var(--fg-muted); }
+  .rs.act { color: var(--fg); }
+  .rs.act .mk { background: var(--signal-red); border-color: var(--signal-red); animation: signalPulse 0.9s infinite ease-in-out; }
+  .rs.done { color: var(--fg); }
+  .rs.done .mk { background: var(--fg); border-color: var(--fg); }
+  .run-bar-row { display: flex; align-items: center; gap: 10px; }
+  .run-bar-row .dot-progress { flex: 1; grid-template-columns: repeat(20, 1fr); }
+  .run-bar-row .p-seg { width: 8px; justify-self: center; }
+  .run-pct { font-family: var(--font-dot); font-weight: 700; font-size: 16px; min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+  .run-cv { display: block; width: 100%; aspect-ratio: 45 / 21; will-change: transform; }
+  .run-final { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: 12px; min-height: 36px; opacity: 0; transform: translateY(6px); transition: opacity 0.3s ease, transform 0.3s ease; }
+  .run-final.on { opacity: 1; transform: none; }
+  .run-final strong { font-family: var(--font-dot); font-size: 18px; letter-spacing: 0.04em; }
+  .run-final .rt { color: var(--signal-red); font-weight: 700; letter-spacing: 0.08em; }
+  .run-skip { align-self: flex-end; padding: 6px 12px; font-size: 10px; }
+
+  .hidden {
+    display: none !important;
+  }
+</style>
+</head>
+<body>
+
+<div class="dot-field"></div>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand-block">
+      <div class="brand-title">
+        <span class="signal-dot pulse" id="live-dot"></span>
+        <span>PWR·DIAG</span>
+      </div>
+      <div class="brand-sub" id="sub-arch">OPLUS BMS • BY JOE</div>
+    </div>
+
+    <div class="theme-switch" role="group" aria-label="Theme Switch">
+      <button class="theme-btn active" id="btn-dark" onclick="setTheme('dark')">DARK</button>
+      <button class="theme-btn" id="btn-light" onclick="setTheme('light')">LIGHT</button>
+    </div>
+  </header>
+
+  <div id="err-line" class="hidden" style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--signal-red);border-radius:12px;color:var(--signal-red);font-size:12px;"></div>
+
+  <nav class="pill-tabs" role="tablist">
+    <button class="pill-tab active" id="tab-all" onclick="setTab('all')">ALL</button>
+    <button class="pill-tab" id="tab-logs" onclick="setTab('logs')">WH LOGS</button>
+    <button class="pill-tab" id="tab-drain" onclick="setTab('drain')">DRAIN</button>
+  </nav>
+
+  <!-- HERO CARD -->
+  <section class="card" id="sec-hero">
+    <div class="card-header">
+      <span class="kicker">REAL BATTERY HEALTH</span>
+      <span class="tag-pill live-red" id="status-pill">
+        <span class="signal-dot pulse"></span>
+        <span id="status-txt">SYNCING</span>
+      </span>
+    </div>
+
+    <div class="hero-split">
+      <div class="hero-readout">
+        <div class="dot-hero-num" id="hero-health">00.00<span class="unit">%</span></div>
+        <div class="hero-sweep" id="hero-sweep" aria-hidden="true"></div>
+        <div class="delta-trend" id="health-verdict">
+          <span class="red-txt">●</span> <span>MOUNTING OPLUS BMS...</span>
+        </div>
+        <div class="delta-trend">
+          <span>CHARGE LEVEL :</span> <strong id="soc-inline" style="color:var(--fg);">--%</strong>
+        </div>
+      </div>
+
+      <div class="glyph-wrap">
+        <div class="glyph-circle" onclick="cycleGlyphMode()" title="Tap to switch Glyph Matrix mode">
+          <canvas class="glyph-cv" id="glyph-cv" aria-label="Glyph matrix"></canvas>
+        </div>
+        <div class="glyph-caption" id="glyph-mode-lbl">GLYPH: SOC %</div>
+      </div>
+    </div>
+
+    <div class="matrix-3">
+      <div class="m-box active-box">
+        <span class="m-lbl">FCC (mAh)</span>
+        <span class="m-num" id="m-fcc">--</span>
+        <span class="m-sub">Current Capacity</span>
+      </div>
+      <div class="m-box">
+        <span class="m-lbl">DESIGN (mAh)</span>
+        <span class="m-num" id="m-des">--</span>
+        <span class="m-sub">Design Capacity</span>
+      </div>
+      <div class="m-box">
+        <span class="m-lbl">OEM SOH</span>
+        <span class="m-num" id="m-oem">--%</span>
+        <span class="m-sub" id="m-auth">--</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- LIVE CHARGING SESSION TRACKER -->
+  <section class="card charging-card hidden" id="sec-charging">
+    <div class="card-header">
+      <span class="kicker"><span class="signal-dot pulse"></span> LIVE CHARGING INTEGRATOR</span>
+      <span class="tag-pill live-red" id="chg-lock-pill">0% / 10% LOCK</span>
+    </div>
+    <div class="tank-head">
+      <span id="chg-range">Start: --% → Now: --%</span>
+      <span id="chg-energy" style="color:var(--signal-red);font-weight:700;">+0.000 Wh</span>
+    </div>
+    <div class="dot-progress cols-10" id="chg-dots"></div>
+    <div class="spec-rows">
+      <div class="spec-row">
+        <span class="spec-k">Coulomb Energy Pumped</span>
+        <span class="spec-v" id="chg-mah">+0 mAh (+0%)</span>
+      </div>
+      <div class="spec-row">
+        <span class="spec-k">Session Elapsed Time</span>
+        <span class="spec-v" id="chg-time">0s</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2x2 SENSOR GRID -->
+  <section class="grid-2" id="sec-sensors">
+    <div class="sensor-card">
+      <div class="sensor-top">
+        <span class="kicker">POWER</span>
+        <svg class="dot-icon-9x9" id="ico-bolt" viewBox="0 0 9 9"></svg>
+      </div>
+      <div class="sensor-val" id="t-pwr">-- W</div>
+      <div class="sensor-foot">
+        <span id="t-pwr-sub">~-- W pack</span>
+      </div>
+    </div>
+
+    <div class="sensor-card">
+      <div class="sensor-top">
+        <span class="kicker">FLOW</span>
+        <svg class="dot-icon-9x9" id="ico-wave" viewBox="0 0 9 9"></svg>
+      </div>
+      <div class="sensor-val" id="t-curr">-- A</div>
+      <div class="sensor-foot">
+        <span id="t-volt">@ -- V (-- V pack)</span>
+      </div>
+    </div>
+
+    <div class="sensor-card">
+      <div class="sensor-top">
+        <span class="kicker">THERMAL</span>
+        <svg class="dot-icon-9x9" id="ico-temp" viewBox="0 0 9 9"></svg>
+      </div>
+      <div class="sensor-val" id="t-temp">-- °C</div>
+    </div>
+
+    <div class="sensor-card">
+      <div class="sensor-top">
+        <span class="kicker">REMAINING</span>
+        <svg class="dot-icon-9x9" id="ico-batt" viewBox="0 0 9 9"></svg>
+      </div>
+      <div class="sensor-val" id="t-rm">-- mAh</div>
+      <div class="sensor-foot">
+        <span id="t-rm-sub">Design: 4500 mAh</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- WATT-HOUR TANK -->
+  <section class="card" id="sec-tank">
+    <div class="card-header">
+      <span class="kicker">WATT-HOUR (WH) CAPACITY TANK</span>
+      <span class="tag-pill" id="calib-badge">BMS BASELINE</span>
+    </div>
+
+    <div class="tank-head">
+      <span id="wh-now">Usable : -- / 17.41 Wh</span>
+      <span id="wh-max" style="color:var(--fg);font-weight:700;">--%</span>
+    </div>
+
+    <div class="dot-progress" id="wh-dots"></div>
+
+    <div class="spec-rows">
+      <div class="spec-row">
+        <span class="spec-k">Session</span>
+        <span class="spec-v" id="r-sess">+0.000 Wh (+0%)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHARGE ANIMATION : live ripple only -->
+  <section class="card" id="sec-chganim">
+    <div class="card-header">
+      <span class="kicker">CHARGE ANIMATION</span>
+      <span class="ca-tags"><span class="tag-pill" id="ca-fps">-- HZ</span><span class="tag-pill" id="ca-hs">VISUAL</span></span>
+    </div>
+    <canvas class="ca-cv" id="ca-cv"></canvas>
+    <div class="hist-meta" style="margin:8px 0 10px;font-family:var(--font-mono)"><span id="ca-bc">BEAT 000</span> &bull; live ripples while charging &bull; 1 pulse + 1 tick per second</div>
+    <div class="btn-row"><button class="btn" id="ca-play">PLAY</button><button class="btn" id="ca-vib">VIBRATE: ON</button></div>
+  </section>
+
+  <!-- CHARGE SESSION LOGS : shown only on the WH LOGS tab (setTab) -->
+  <section class="card hidden" id="sec-logs">
+    <div class="card-header">
+      <span class="kicker">CHARGE SESSION LOGS (ALL)</span>
+      <span class="tag-pill">HISTORY</span>
+    </div>
+    <div id="hist-list" style="display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto;">
+      <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">
+        Plug in to start logging. Every charge is recorded.
+      </div>
+    </div>
+  </section>
+
+  <!-- DRAIN LOG : shown only on the DRAIN tab -->
+  <section class="card hidden" id="sec-drain">
+    <div class="card-header">
+      <span class="kicker">DRAIN LOG</span>
+      <span class="tag-pill" id="dr-pill">LAST 24 H</span>
+    </div>
+    <div style="display:flex;align-items:baseline;gap:8px;">
+      <span id="dr-rate" style="font-family:var(--font-dot);font-size:38px;font-weight:700;line-height:1;">--</span>
+      <span class="kicker">% / H AVG DRAIN</span>
+    </div>
+    <div class="hist-meta" id="dr-since" style="margin-top:-6px;">COLLECTING... first sample lands within a minute</div>
+    <svg id="dr-chart" viewBox="0 0 340 150" width="100%" role="img" aria-label="24 hour drain chart, one dot is one percent"></svg>
+    <div class="hist-meta" style="display:flex;gap:14px;flex-wrap:wrap;">
+      <span><span style="color:var(--signal-red)">&#9679;</span> SCREEN ON</span>
+      <span><span style="color:var(--fg)">&#9679;</span> SCREEN OFF</span>
+      <span>1 DOT = 1 %</span><span>&#9473; CHARGING</span>
+    </div>
+  </section>
+
+  <section class="grid-2 hidden" id="sec-drain-tiles">
+    <div class="sensor-card"><div class="sensor-top"><span class="kicker">SCREEN OFF</span></div>
+      <div class="sensor-val" id="dr-off">-- %/H</div></div>
+    <div class="sensor-card"><div class="sensor-top"><span class="kicker">SCREEN ON</span></div>
+      <div class="sensor-val" id="dr-on" style="color:var(--signal-red)">-- %/H</div></div>
+    <div class="sensor-card"><div class="sensor-top"><span class="kicker">AVG CURRENT</span></div>
+      <div class="sensor-val" id="dr-ma">-- mA</div></div>
+    <div class="sensor-card"><div class="sensor-top"><span class="kicker">AVG TEMP</span></div>
+      <div class="sensor-val" id="dr-temp">-- &deg;C</div></div>
+  </section>
+
+  <section class="card hidden" id="sec-drain-apps">
+    <div class="card-header">
+      <span class="kicker">APPS</span>
+      <div class="theme-switch" role="group" aria-label="Metric">
+        <button class="theme-btn" id="ap-m-bat" onclick="setApMetric('bat')">BATTERY</button>
+        <button class="theme-btn" id="ap-m-time" onclick="setApMetric('time')">TIME</button>
+      </div>
+    </div>
+    <div class="theme-switch" role="group" aria-label="Range" style="align-self:stretch;">
+      <button class="theme-btn" id="ap-r-chg" onclick="setApRange('chg')">CHARGE</button>
+      <button class="theme-btn" id="ap-r-h24" onclick="setApRange('h24')">24H</button>
+      <button class="theme-btn" id="ap-r-day" onclick="setApRange('day')">DAY</button>
+      <button class="theme-btn" id="ap-r-week" onclick="setApRange('week')">WEEK</button>
+      <button class="theme-btn" id="ap-r-month" onclick="setApRange('month')">MONTH</button>
+    </div>
+    <div id="ap-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+    <div class="hist-meta" id="ap-note"></div>
+  </section>
+
+  <section class="card hidden" id="sec-drain-list">
+    <div class="card-header">
+      <span class="kicker">RECENT DISCHARGE</span>
+      <button class="tag-pill" style="background:none;color:var(--fg-muted);cursor:pointer;" onclick="clearDrain()">CLEAR</button>
+    </div>
+    <div id="dr-list" style="display:flex;flex-direction:column;gap:8px;">
+      <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">Unplug and use the phone. Sessions of 10 min or more are kept.</div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="card" id="sec-settings">
+    <div class="card-header">
+      <span class="kicker">SETTINGS</span>
+      <span class="tag-pill" id="set-badge">AUTO</span>
+    </div>
+    <div class="set-row">
+      <div class="set-label">Dual-cell charging
+        <small id="set-dual-note">AUTO • detecting</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Dual-cell mode">
+        <button class="theme-btn" id="dual-auto" onclick="setConfig('DUAL_MODE','auto')">AUTO</button>
+        <button class="theme-btn" id="dual-on"   onclick="setConfig('DUAL_MODE','on')">ON</button>
+        <button class="theme-btn" id="dual-off"  onclick="setConfig('DUAL_MODE','off')">OFF</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-label">Temperature offset
+        <small id="set-temp-note">Source: --</small></div>
+      <div class="set-ctl">
+        <button class="step-btn" onclick="stepTempOffset(-0.5)">−</button>
+        <span class="set-val" id="set-temp-val">0.0 °C</span>
+        <button class="step-btn" onclick="stepTempOffset(0.5)">+</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-label">Design capacity (per cell)
+        <small id="set-des-note">Source: --</small></div>
+      <div class="set-ctl">
+        <input class="set-input" id="set-des-input" type="number" inputmode="numeric" min="0" max="20000" placeholder="auto" />
+        <button class="set-go" onclick="applyDesign()">SET</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-label">Run-process haptics
+        <small id="set-vib-note">Vibrates while Action scans</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Haptics">
+        <button class="theme-btn" id="vib-on"  onclick="setConfig('VIBRATE','1')">ON</button>
+        <button class="theme-btn" id="vib-off" onclick="setConfig('VIBRATE','0')">OFF</button>
+        <button class="theme-btn" id="vib-test" onclick="testHaptics()">TEST</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-label">Run-process sound
+        <small id="set-snd-note">Dot-matrix ticks with the scan</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Sound">
+        <button class="theme-btn" id="snd-on"  onclick="setConfig('SOUND','1')">ON</button>
+        <button class="theme-btn" id="snd-off" onclick="setConfig('SOUND','0')">OFF</button>
+        <button class="theme-btn" id="snd-test" onclick="testSound()">TEST</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-label">Drain log
+        <small id="set-dl-note">Logs battery use once a minute</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Drain log">
+        <button class="theme-btn" id="dl-on"  onclick="setConfig('DRAINLOG','1')">ON</button>
+        <button class="theme-btn" id="dl-off" onclick="setConfig('DRAINLOG','0')">OFF</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="btn-row">
+    <button class="btn btn-primary" onclick="refreshAll(true)">
+      <svg class="dot-icon-9x9" style="width:15px;height:15px;" id="ico-sync" viewBox="0 0 9 9"></svg>
+      <span>SYNC NOW</span>
+    </button>
+    <button class="btn btn-outline" onclick="resetLogs()">
+      <svg class="dot-icon-9x9" style="width:15px;height:15px;" id="ico-reset" viewBox="0 0 9 9"></svg>
+      <span>RESET LOGS</span>
+    </button>
+  </div>
+
+  <footer class="editorial-foot">
+    <div class="editorial-quote">Precision telemetry, stripped to pure signal.</div>
+    <div class="editorial-spec">VIBE-NOTHING-UI v4.5 • BY JOE • #D71921</div>
+  </footer>
+</div>
+
+<!-- RUN PROCESS: opened by the Action button, plays the dot-matrix scan, then reveals the dashboard -->
+<div class="run" id="run" role="dialog" aria-label="Battery scan">
+  <div class="run-card">
+    <div class="run-head">
+      <div>
+        <div class="run-title"><span class="signal-dot pulse"></span><span>PWR·DIAG // v4.5</span></div>
+        <div class="run-sub" id="run-sub">NOTHING • DOT-MATRIX SCAN</div>
+      </div>
+      <button class="btn btn-outline run-skip" id="run-skip">SKIP</button>
+    </div>
+    <div class="run-rule"></div>
+    <ul class="run-stages">
+      <li class="rs" data-i="0"><i class="mk"></i><b>MOUNT</b><span>OPlus BMS &amp; Coulomb</span></li>
+      <li class="rs" data-i="1"><i class="mk"></i><b>SCAN</b><span>Dual-cell registers</span></li>
+      <li class="rs" data-i="2"><i class="mk"></i><b>SYNC</b><span>Action &lt;-&gt; WebUI cache</span></li>
+      <li class="rs" data-i="3"><i class="mk"></i><b>LOCK</b><span>Health signal</span></li>
+    </ul>
+    <div class="run-rule"></div>
+    <div class="run-bar-row">
+      <div class="dot-progress" id="run-bar"></div>
+      <span class="run-pct" id="run-pct">0%</span>
+    </div>
+    <canvas class="run-cv" id="run-cv"></canvas>
+    <div class="run-final" id="run-final"><strong id="run-health">&#9825; HEALTH &#9654; --.-- %</strong><span class="rt" id="run-rating">&#9673; --</span></div>
+  </div>
+</div>
+
+<div class="toast" id="toast">TELEMETRY SYNCED</div>
+
+<script>
+  const ICONS_9X9 = {
+    bolt: ["....11...","...11....","..11.....",".111111..","....11...","...11....","..11.....",".11......","........."],
+    wave: [".........","....1....","...1.1...","...1.1...",".11...1.1",".......1.",".........",".........","........."],
+    temp: ["....1....","...1.1...","...1.1...","...111...","...111...","..11111..","..11111..","...111...","........."],
+    batt: ["...111...","..11111..","..1...1..","..11111..","..11111..","..11111..","..11111..","..11111..","........."],
+    sync: ["..11111..",".1.....1.","1.......1","1..111...",".........","...111..1","1.......1",".1.....1.","..11111.."],
+    reset:["...111...",".1111111.",".........","..11111..","..1.1.1..","..1.1.1..","..1.1.1..","..11111..","........."]
+  };
+
+  function render9x9Icons() {
+    Object.keys(ICONS_9X9).forEach(key => {
+      const svg = document.getElementById("ico-" + key);
+      if (!svg) return;
+      const grid = ICONS_9X9[key];
+      let html = "";
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (grid[r][c] === "1") {
+            html += `<circle cx="${c + 0.5}" cy="${r + 0.5}" r="0.38" fill="currentColor" />`;
+          }
+        }
+      }
+      svg.innerHTML = html;
+    });
+  }
+
+  /* ==========================================================================
+     ENGINE  — one requestAnimationFrame loop drives EVERY canvas animation.
+       • all motion is driven by the real frame timestamp / delta-time, never by a
+         fixed step or setInterval, so speed is identical at 60 / 90 / 120 Hz and a
+         late frame can never make a ripple jump
+       • the display rate is measured live (25th-percentile frame interval, so a few
+         dropped frames cannot fool it) and re-measured every 1.5 s: if the system
+         drops 120 -> 60 Hz (battery saver, adaptive refresh) the badge follows
+       • if the work per frame ever approaches the frame budget the canvases quietly
+         drop their pixel density and come back when there is headroom again
+     ========================================================================== */
+  const $ = id => document.getElementById(id);
+  const TAU = Math.PI * 2;
+  const Engine = (() => {
+    const RATES = [24, 30, 48, 50, 60, 72, 90, 100, 120, 144, 165, 240];
+    // tasks may ask for { cap60: true }: on >=100 Hz screens they then run on every 2nd/3rd frame, i.e. a steady ~60 fps,
+    // instead of a ragged 120 fps that a busy phone cannot hold (uneven frame times are what the eye reads as stutter)
+    const tasks = [], E = { hz: 60, q: 1, n: 0, add: (fn, o) => tasks.push({ fn, cap: !!(o && o.cap60), last: 0 }), onRate: () => {}, onQuality: () => {} };
+    let last = 0, win = [], lastCheck = 0, work = 0, over = 0, under = 0, locked = false, due = 0, lastRun = 0;
+    const STEP = 1000 / 60;
+    const snap = ms => { const f = 1000 / ms; let b = RATES[0]; for (const r of RATES) if (Math.abs(r - f) < Math.abs(b - f)) b = r; return b; };
+    function frame(now) {
+      requestAnimationFrame(frame);
+      if (!last) { last = now; return; }
+      const dt = now - last; last = now;
+      if (dt > 250 || dt <= 0) return;                    // came back from background: skip the gap
+      E.n++;
+      win.push(dt); if (win.length > 150) win.shift();
+      if (win.length >= 24 && now - lastCheck > 1500) {
+        lastCheck = now;
+        const s = win.slice().sort((a, b) => a - b), hz = snap(s[Math.floor(s.length * 0.25)]);
+        if (hz !== E.hz || !locked) { E.hz = hz; locked = true; E.onRate(hz); }
+      }
+      // 60 fps governor for EVERY animation. On a 90 / 120 Hz panel the tasks run on a fixed 1/60 s timeline
+      // (120 Hz = every 2nd frame, exactly even; 90 Hz = 22/11 ms pairs, average 60), never on each display frame.
+      // Motion uses the real elapsed time, so speed is identical; only the amount of drawing work drops.
+      let tdt = dt;
+      if (E.hz > 65) {
+        if (!due || now - due > 100) due = now;           // first frame, or back from the background
+        if (now + 1.5 < due) return;                       // this display frame is not on the 60 fps grid: skip it
+        due += STEP; if (now - due > STEP) due = now;      // a late frame can never trigger a burst of catch-up frames
+        tdt = lastRun ? now - lastRun : STEP; lastRun = now;
+      } else { due = 0; lastRun = now; }
+      const t0 = performance.now();
+      for (let i = 0; i < tasks.length; i++) {
+        const t = tasks[i];
+        try { t.last = now; t.fn(now, tdt); } catch (e) {}
+      }
+      work = work * 0.92 + (performance.now() - t0) * 0.08;
+      const budget = 1000 / Math.min(E.hz, 60);
+      // quality only ever steps DOWN quickly; stepping back up needs ~90 s of clear headroom, so the canvases
+      // are not resized back and forth (a resize blanks the canvas for a frame = a visible hitch)
+      if (work > budget * 0.6) { under = 0; if (++over > 90 && E.q > 0.5) { E.q = Math.max(0.5, E.q - 0.25); over = 0; E.onQuality(E.q); } }
+      else if (work < budget * 0.2) { over = 0; if (++under > 5400 && E.q < 1) { E.q = Math.min(1, E.q + 0.25); under = 0; E.onQuality(E.q); } }
+      else { over = under = 0; }
+    }
+    requestAnimationFrame(frame);
+    return E;
+  })();
+
+  /* ---- DotMatrix: cols x rows grid of dots on a canvas.
+         static dim dots are pre-rendered ONCE into an off-screen layer and blitted;
+         each frame only the lit dots are drawn. ---- */
+  class DotMatrix {
+    constructor(cv, cols, rows, o) {
+      this.cv = cv; this.cols = cols; this.rows = rows; this.n = cols * rows;
+      this.B = new Float32Array(this.n); this.T = new Uint8Array(this.n);
+      this.o = Object.assign({ dimR: 0.2, r0: 0.22, r1: 0.16, mask: null, colors: () => ["#fff"], dim: () => "#222", maxDpr: 2, bgGrid: false }, o || {});
+      this.cx = cv.getContext("2d", { alpha: true, desynchronized: true });
+      this.grid = document.createElement("canvas");
+      this.vis = true; this.P = 8; this.dpr = 1; this.col = this.o.colors(); this.dirty = true;
+      if (window.ResizeObserver) new ResizeObserver(() => this.size()).observe(cv);
+      if (window.IntersectionObserver) new IntersectionObserver(es => { this.vis = es[es.length - 1].isIntersecting; }).observe(cv);
+      Engine.onQuality = (prev => q => { prev(q); this.size(); })(Engine.onQuality);
+      this.size();
+    }
+    recolor() { this.col = this.o.colors(); this.paintGrid(); this.dirty = true; }
+    size() {
+      const w = this.cv.clientWidth, h = this.cv.clientHeight;
+      if (w < 20 || h < 10) return;
+      const d = Math.min(window.devicePixelRatio || 1, this.o.maxDpr) * Engine.q;
+      this.dpr = d; this.P = w / this.cols;
+      const pw = Math.round(w * d), ph = Math.round(h * d);
+      if (this.cv.width !== pw || this.cv.height !== ph) { this.cv.width = pw; this.cv.height = ph; }
+      this.grid.width = pw; this.grid.height = ph;
+      this.dirty = true;
+      this.paintGrid();
+    }
+    paintGrid() {
+      const g = this.grid.getContext("2d"), P = this.P, d = this.dpr, m = this.o.mask;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.grid.width, this.grid.height);
+      g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = this.o.dim(); g.beginPath();
+      for (let y = 0; y < this.rows; y++) for (let x = 0; x < this.cols; x++) {
+        if (m && !m[y * this.cols + x]) continue;
+        const px = (x + 0.5) * P, py = (y + 0.5) * P; g.moveTo(px + P * this.o.dimR, py); g.arc(px, py, P * this.o.dimR, 0, TAU);
+      }
+      g.fill();
+      // bgGrid: the static dim grid becomes the canvas element's CSS background, so it is composited by the GPU
+      // and never re-blitted by JavaScript on every frame
+      if (this.o.bgGrid) { try { this.cv.style.backgroundImage = "url(" + this.grid.toDataURL() + ")"; this.cv.style.backgroundSize = "100% 100%"; } catch (e) { this.o.bgGrid = false; } }
+    }
+    clear() { this.B.fill(0); this.T.fill(0); }
+    put(i, b, t) { if (b >= this.B[i]) { this.B[i] = b; this.T[i] = t; } }
+    putXY(x, y, b, t) { if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return; this.put(y * this.cols + x, b, t); }
+    putF(xf, y, b, t) {                                   // sub-cell position: brightness shared by two neighbours
+      const x0 = Math.floor(xf), f = xf - x0; this.putXY(x0, y, b * (1 - f), t); this.putXY(x0 + 1, y, b * f, t);
+    }
+    /* Lit dots are grouped by (colour, 24 brightness levels) and each group is filled with ONE path, so a frame costs a
+       few dozen fills instead of one path + one fill + one alpha change per dot (measured ~2.3x cheaper than per-dot
+       drawing and ~2.3x cheaper than per-dot sprite blits on the same page). No allocations inside the frame loop. */
+    draw() {
+      const c = this.cx, Pd = this.P * this.dpr, B = this.B, T = this.T, cols = this.cols, o = this.o, nt = this.col.length, K = 25;
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, this.cv.width, this.cv.height);
+      if (!o.bgGrid) c.drawImage(this.grid, 0, 0);
+      if (!this._hd || this._hd.length !== nt * K) { this._hd = new Int16Array(nt * K); this._nx = new Int16Array(this.n); }
+      const hd = this._hd, nx = this._nx; hd.fill(-1);
+      for (let i = 0; i < this.n; i++) {
+        let b = B[i]; if (b < 0.01) continue; if (b > 1) b = 1;
+        let lv = (b * 24 + 0.5) | 0; if (lv < 1) lv = 1;
+        const key = (T[i] < nt ? T[i] : 0) * K + lv; nx[i] = hd[key]; hd[key] = i;
+      }
+      for (let key = 0; key < nt * K; key++) {
+        let i = hd[key]; if (i < 0) continue;
+        const b = (key % K) / 24, r = Pd * (o.r0 + o.r1 * b);
+        c.globalAlpha = b; c.fillStyle = this.col[(key / K) | 0]; c.beginPath();
+        for (; i >= 0; i = nx[i]) { const x = ((i % cols) + 0.5) * Pd, y = (((i / cols) | 0) + 0.5) * Pd; c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }
+        c.fill();
+      }
+      c.globalAlpha = 1; this.dirty = false;
+    }
+    distFrom(cx, cy) { const D = new Float32Array(this.n); for (let i = 0; i < this.n; i++) D[i] = Math.hypot((i % this.cols) - cx, ((i / this.cols) | 0) - cy); return D; }
+  }
+
+  /* theme colours for the page canvases (white/red/grey follow the Dark/Light switch) */
+  const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const themeCols = () => [cssv("--fg"), cssv("--signal-red"), cssv("--fg-dim")];
+
+  /* 5x7 dot font for the big readouts. '.' is one column wide. */
+  const F57 = {
+    '0': [".###.","#...#","#..##","#.#.#","##..#","#...#",".###."], '1': ["..#..",".##..","..#..","..#..","..#..","..#..",".###."],
+    '2': [".###.","#...#","....#","...#.","..#..",".#...","#####"], '3': ["#####","...#.","..#..","...#.","....#","#...#",".###."],
+    '4': ["...#.","..##.",".#.#.","#..#.","#####","...#.","...#."], '5': ["#####","#....","####.","....#","....#","#...#",".###."],
+    '6': ["..##.",".#...","#....","####.","#...#","#...#",".###."], '7': ["#####","....#","...#.","..#..",".#...",".#...",".#..."],
+    '8': [".###.","#...#","#...#",".###.","#...#","#...#",".###."], '9': [".###.","#...#","#...#",".####","....#","...#.",".##.."],
+    'W': ["#...#","#...#","#...#","#.#.#","#.#.#","##.##","#...#"], '%': ["##..#","##..#","...#.","..#..",".#...","#..##","#..##"],
+    'B': ["...#.","..##.",".##..","#####","..##.",".##..",".#..."], '.': [".",".",".",".",".",".","#"]
+  };
+  const textW = s => { let w = 0; for (const ch of s) { const g = F57[ch]; w += (g ? g[0].length : 5) + 1; } return Math.max(0, w - 1); };
+  function drawText(dm, s, x0, y0, b, t, keep) {
+    let x = x0;
+    for (const ch of s) {
+      const g = F57[ch]; if (!g) { x += 6; continue; }
+      const gw = g[0].length;
+      for (let r = 0; r < 7; r++) for (let c = 0; c < gw; c++) if (g[r][c] === "#" && (!keep || keep(x + c, y0 + r))) dm.putXY(x + c, y0 + r, b, t);
+      x += gw + 1;
+    }
+  }
+
+  /* ==========================================================================
+     GLYPH MATRIX (the 25x25 round LED display in the hero card) — canvas, full frame rate
+     ========================================================================== */
+  const GLYPH_MODES = ["GLYPH: SOC %", "GLYPH: HEALTH %", "GLYPH: POWER W", "GLYPH: TEMP °C"];
+  let glyphMode = Number(localStorage.getItem("pwr_glyph_mode") || 0) % 4;
+  let latestData = null;
+
+  const FONT_5X7 = {
+    "0": ["01110","10001","10011","10101","11001","10001","01110"], "1": ["00100","01100","00100","00100","00100","00100","01110"],
+    "2": ["01110","10001","00001","00110","01000","10000","11111"], "3": ["11110","00001","00001","01110","00001","00001","11110"],
+    "4": ["00010","00110","01010","10010","11111","00010","00010"], "5": ["11111","10000","11110","00001","00001","10001","01110"],
+    "6": ["00110","01000","10000","11110","10001","10001","01110"], "7": ["11111","00001","00010","00100","01000","01000","01000"],
+    "8": ["01110","10001","10001","01110","10001","10001","01110"], "9": ["01110","10001","10001","01111","00001","00010","01100"],
+    "%": ["11001","11010","00100","01000","10110","00110","00000"], "W": ["10001","10001","10001","10101","10101","11011","10001"],
+    "C": ["01110","10001","10000","10000","10000","10001","01110"], "-": ["00000","00000","00000","01110","00000","00000","00000"]
+  };
+
+  const Glyph = (() => {
+    const N = 25, mask = new Uint8Array(N * N), deg = new Float32Array(N * N), dist = new Float32Array(N * N), ang = new Float32Array(N * N);
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      const i = r * N + c, dr = r - 12, dc = c - 12;
+      dist[i] = Math.hypot(dr, dc); mask[i] = dist[i] <= 12.15 ? 1 : 0;
+      deg[i] = (Math.atan2(dc, -dr) * 180 / Math.PI + 360) % 360;      // clockwise from 12 o'clock
+      ang[i] = Math.atan2(dr, dc);
+    }
+    const mix = k => { const a = [255, 255, 255], b = [215, 25, 33]; return "rgb(" + a.map((v, j) => Math.round(v + (b[j] - v) * k)).join(",") + ")"; };
+    const COLORS = ["#FFFFFF", "#D71921", mix(1/6), mix(2/6), mix(3/6), mix(4/6), mix(5/6)];   // white -> red ramp
+    const cv = $("glyph-cv");
+    const dm = new DotMatrix(cv, N, N, { dimR: 0.34, r0: 0.34, r1: 0, mask, colors: () => COLORS, dim: () => "#1D1D1D" });
+    const ramp = k => k >= 0.92 ? 1 : k <= 0.08 ? 0 : 1 + Math.min(5, Math.max(1, Math.round(k * 6)));   // 0 white .. 1 red, else mix
+    let cacheFor = null, label = "--%";
+    function labelOf(d) {
+      const soc = Math.max(0, Math.min(100, Number(d.capacity || 0)));
+      if (glyphMode === 1) return Math.round(Number(d.bms_health)) + "%";
+      if (glyphMode === 2) return Math.round(Math.abs(Number(d.is_dual_cell) ? Number(d.pack_power_w != null ? d.pack_power_w : d.power_w * 2) : Number(d.power_w || 0))) + "W";
+      if (glyphMode === 3) return Math.round(Number(d.temp_c || 0)) + "C";
+      return soc + "%";
+    }
+    function text(str, row) {
+      const n = str.length, tw = n * 5 + (n - 1); let col = Math.floor((N - tw) / 2);
+      for (const ch of str) {
+        const g = FONT_5X7[ch];
+        if (g) for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (g[r][c] === "1") { const x = col + c, y = row + r; if (x >= 0 && x < N && y >= 0 && y < N && mask[y * N + x]) dm.put(y * N + x, 1, 0); }
+        col += 6;
+      }
+    }
+    function tick(now) {
+      if (!dm.vis) return;
+      dm.clear();
+      const d = latestData;
+      if (!d) {                                                // waiting for the first read: red arc orbits the rim
+        const a0 = ((now % 6240) / 6240) * TAU - Math.PI;
+        for (let i = 0; i < N * N; i++) { if (!mask[i] || dist[i] <= 9.8 || dist[i] > 12.1) continue;
+          const diff = Math.abs(Math.atan2(Math.sin(ang[i] - a0), Math.cos(ang[i] - a0))); if (diff < 0.5) dm.put(i, 1, ramp(1 - diff / 0.5)); }
+        text("--%", 9); dm.draw(); return;
+      }
+      if (cacheFor !== d) { cacheFor = d; label = labelOf(d); }
+      const chg = d.status === "Charging", soc = Math.max(0, Math.min(100, Number(d.capacity || 0))), pctDeg = soc / 100 * 360;
+      const headPos = ((now % 6240) / 6240) * pctDeg;           // red head glides continuously along the lit arc
+      for (let i = 0; i < N * N; i++) {
+        if (!mask[i] || dist[i] < 10.6 || dist[i] > 12.1 || deg[i] > pctDeg) continue;
+        const k = chg ? Math.max(0, 1 - Math.abs(deg[i] - headPos) / 26) : 0;
+        dm.put(i, 1, ramp(k));
+      }
+      text(label, 9);
+      const k = (now % 1040) / 1040;
+      for (let j = 0; j < 3; j++) {
+        const i = 19 * N + 10 + j * 2;
+        if (chg) { const x = (k * 3 - j + 3) % 3; dm.put(i, 1, ramp(Math.max(0, 1 - Math.min(x, 3 - x) / 1.1))); }
+        else if (j === 1) dm.put(i, 1, ramp(0.5 - 0.5 * Math.cos(k * TAU)));
+      }
+      dm.draw();
+    }
+    Engine.add(tick, { cap60: true });
+    return { dm, tick, reset: () => { cacheFor = null; } };
+  })();
+
+  function cycleGlyphMode() {
+    glyphMode = (glyphMode + 1) % GLYPH_MODES.length;
+    localStorage.setItem("pwr_glyph_mode", String(glyphMode));
+    $("glyph-mode-lbl").textContent = GLYPH_MODES[glyphMode];
+    Glyph.reset();
+    toast(GLYPH_MODES[glyphMode]);
+  }
+
+  function initDots() {
+    $("glyph-mode-lbl").textContent = GLYPH_MODES[glyphMode];
+    $("wh-dots").innerHTML = Array.from({ length: 20 }, (_, i) => `<span class="p-seg" id="pseg-${i}"></span>`).join("");
+    $("chg-dots").innerHTML = Array.from({ length: 10 }, (_, i) => `<span class="p-seg" id="cseg-${i}"></span>`).join("");
+  }
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("pwr_theme", theme);
+    document.getElementById("btn-dark").classList.toggle("active", theme === "dark");
+    document.getElementById("btn-light").classList.toggle("active", theme === "light");
+  }
+
+  /* write to the DOM only when the value really changed: re-assigning identical text still dirties style + layout */
+  function setTxt(id, v) { const el = document.getElementById(id); v = String(v); if (el && el.textContent !== v) el.textContent = v; }
+
+  function setTab(tab) {
+    ["all", "logs", "drain"].forEach(t => {
+      document.getElementById("tab-" + t).classList.toggle("active", t === tab);
+    });
+    const main = tab !== "all";
+    ["sec-hero", "sec-sensors", "sec-tank", "sec-settings", "sec-chganim"].forEach(id =>
+      document.getElementById(id).classList.toggle("hidden", main));
+    // session logs live on WH LOGS, the discharge log on DRAIN
+    document.getElementById("sec-logs").classList.toggle("hidden", tab !== "logs");
+    ["sec-drain", "sec-drain-tiles", "sec-drain-apps", "sec-drain-list"].forEach(id =>
+      document.getElementById(id).classList.toggle("hidden", tab !== "drain"));
+    if (latestData) {
+      const isCharging = latestData.status === "Charging" || Number(latestData.is_charging_session) === 1;
+      document.getElementById("sec-charging").classList.toggle("hidden", !isCharging || tab !== "all");
+    }
+    if (tab === "drain") { loadDrain(); loadApps(); }
+  }
+
+  /* ---- DRAIN LOG : drain.json is rebuilt by the daemon once a minute; read from the webroot, or via the root shell ---- */
+  let drainBusy = false;
+  async function loadDrain() {
+    if (drainBusy) return; drainBusy = true;
+    try {
+      let txt = "";
+      try { const r = await fetch("drain.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
+      if (!txt || txt.indexOf("{") < 0) {
+        try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/drain.json 2>/dev/null")); } catch (e) {}
+      }
+      const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
+      if (i >= 0 && j > i) renderDrain(JSON.parse(txt.slice(i, j + 1)));
+    } catch (e) { /* keep the COLLECTING state */ }
+    drainBusy = false;
+  }
+  setInterval(() => { if (!document.hidden && document.getElementById("tab-drain").classList.contains("active")) loadDrain(); loadApps(); }, 15000);
+
+  function renderDrain(j) {
+    const f1 = (v, u) => Number(v) < 0 ? "-- " + u : Number(v).toFixed(1) + " " + u;
+    setTxt("dr-rate", Number(j.rate) > 0 ? Number(j.rate).toFixed(1) : "--");
+    const hm = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+    setTxt("dr-since", Number(j.active) === 1
+      ? "SINCE UNPLUG " + hm(j.since) + " \u2022 " + j.from + " \u2192 " + j.cap + " %"
+      : "CHARGING \u2022 the next discharge starts at unplug");
+    setTxt("dr-off", f1(j.off_rate, "%/H")); setTxt("dr-on", f1(j.on_rate, "%/H"));
+    setTxt("dr-ma", Number(j.ma) > 0 ? Math.round(j.ma) + " mA" : "-- mA");
+    setTxt("dr-temp", Number(j.temp) > 0 ? Number(j.temp).toFixed(1) + " \u00B0C" : "-- \u00B0C");
+    // 24 h dot chart: 1 dot = 1 % (clipped at 10), red = screen mostly on, white = mostly off, grey bar = plugged in
+    const svg = document.getElementById("dr-chart"), NS = "http://www.w3.org/2000/svg";
+    const key = JSON.stringify(j.hours);
+    if (svg._key !== key) {
+      svg._key = key; svg.textContent = "";
+      const add = (tag, at, st, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (st) for (const k in st) e.style[k] = st[k]; if (txt) e.textContent = txt; svg.appendChild(e); return e; };
+      const H = j.hours || [];
+      H.forEach((h, i) => {
+        const x = 9 + i * 13.6;
+        for (let r = 0; r < 10; r++) {
+          const lit = r < h.d, y = 124 - r * 11.4;
+          const col = (h.c && r === 0) ? "var(--light)" : lit ? (h.on ? "var(--signal-red)" : "var(--fg)") : "var(--grey)";
+          add("circle", { cx: x, cy: y, r: lit || (h.c && r === 0) ? 3.3 : 2.2 }, { fill: col });
+        }
+      });
+      let s0 = -1;
+      H.forEach((h, i) => { if (h.c && s0 < 0) s0 = i; if ((!h.c || i === H.length - 1) && s0 >= 0) { const e = h.c ? i : i - 1; add("line", { x1: 5 + s0 * 13.6, x2: 13 + e * 13.6, y1: 134, y2: 134, "stroke-width": 1 }, { stroke: "var(--light)" }); s0 = -1; } });
+      const nowH = new Date(j.ts * 1000).getHours();
+      [0, 6, 12, 18, 23].forEach(i => {
+        const hh = (nowH - (23 - i) + 48) % 24;
+        add("text", { x: i === 0 ? 5 : i === 23 ? 335 : 9 + i * 13.6, y: 147, "font-size": 10, "text-anchor": i === 0 ? "start" : i === 23 ? "end" : "middle", "font-family": "monospace" },
+          { fill: "var(--fg-muted)" }, i === 23 ? "NOW" : String(hh).padStart(2, "0"));
+      });
+    }
+    // recent sessions
+    const box = document.getElementById("dr-list"), S = j.sessions || [], skey = JSON.stringify(S);
+    if (box._key !== skey && S.length) {
+      box._key = skey;
+      const dur = s => { const m = Math.round(s / 60); return m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+      const day = t => { const d = new Date(t * 1000), n = new Date(), y = new Date(Date.now() - 864e5); const p = d.toDateString();
+        return (p === n.toDateString() ? "TODAY" : p === y.toDateString() ? "YEST" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase()) + " " + hm(t); };
+      box.innerHTML = S.map(x => {
+        const rate = x.sec > 0 ? (x.from - x.to) / (x.sec / 3600) : 0, onPct = (x.on_s + x.off_s) > 0 ? Math.round(100 * x.on_s / (x.on_s + x.off_s)) : 0;
+        return `<div class="hist-item"><div><div><strong>${x.from}\u2192${x.to}%</strong> (\u2212${x.from - x.to}%)</div>
+          <div class="hist-meta">${day(x.start)} \u2022 ${dur(x.sec)}</div></div>
+          <div><div class="hist-score">${rate.toFixed(1)}/H</div><div class="hist-meta">${onPct}% screen on${x.ma > 0 ? " \u2022 " + Math.round(x.ma) + " mA" : ""}</div></div></div>`;
+      }).join("");
+    }
+  }
+
+  /* ---- APPS : who drains the battery / who is used most (apps.json, rebuilt by the daemon every 15 min) ---- */
+  const APP_NAMES = {
+    "com.whatsapp": "WhatsApp", "com.whatsapp.w4b": "WhatsApp Business", "com.facebook.katana": "Facebook", "com.facebook.orca": "Messenger",
+    "com.facebook.lite": "Facebook Lite", "com.instagram.android": "Instagram", "com.google.android.youtube": "YouTube",
+    "com.google.android.apps.youtube.music": "YouTube Music", "com.android.chrome": "Chrome", "org.telegram.messenger": "Telegram",
+    "com.zhiliaoapp.musically": "TikTok", "com.ss.android.ugc.trill": "TikTok", "com.snapchat.android": "Snapchat", "com.twitter.android": "X",
+    "com.spotify.music": "Spotify", "com.netflix.mediaclient": "Netflix", "com.discord": "Discord", "com.google.android.gms": "Google Play services",
+    "com.android.vending": "Play Store", "com.google.android.apps.maps": "Maps", "com.google.android.gm": "Gmail",
+    "com.google.android.apps.photos": "Photos", "com.google.android.googlequicksearchbox": "Google", "com.android.systemui": "System UI",
+    "android": "Android System", "com.android.phone": "Phone services", "com.android.settings": "Settings", "com.mobile.legends": "Mobile Legends",
+    "com.tencent.ig": "PUBG Mobile", "com.activision.callofduty.shooter": "Call of Duty", "com.miHoYo.GenshinImpact": "Genshin Impact",
+    "com.garena.game.codm": "CoD Mobile", "com.dts.freefireth": "Free Fire", "com.roblox.client": "Roblox", "com.kiloo.subwaysurf": "Subway Surfers",
+    "com.oplus.camera": "Camera", "com.coloros.gallery3d": "Gallery", "com.oplus.battery": "Battery (ColorOS)", "com.google.android.dialer": "Phone",
+    "com.google.android.apps.messaging": "Messages", "com.android.launcher": "Launcher", "com.oppo.launcher": "Launcher", "com.android.nfc": "NFC"
+  };
+  const UID_NAMES = { 0: "Kernel / root", 1000: "Android System", 1001: "Phone / radio", 1002: "Bluetooth", 1010: "Wi-Fi", 1013: "Media server",
+    1019: "DRM", 1021: "GPS", 1041: "Audio server", 1047: "Camera server", 1073: "UWB", 2000: "Shell" };
+  function appName(r) {
+    if (r.u >= 0 && r.u < 10000 && UID_NAMES[r.u]) return UID_NAMES[r.u];
+    if (r.p && APP_NAMES[r.p]) return APP_NAMES[r.p];
+    if (!r.p) return r.u >= 0 ? "App uid " + r.u : (r.k || "?");
+    const seg = r.p.split(".").filter(x => !["com", "org", "net", "io", "android", "google", "app", "apps", "mobile", "client"].includes(x));
+    const w = (seg.length ? seg.slice(-2) : r.p.split(".").slice(-1)).join(" ").replace(/[_-]/g, " ");
+    return w.replace(/\b\w/g, c => c.toUpperCase());
+  }
+  let apData = null, apMetric = localStorage.getItem("pwr_ap_metric") === "time" ? "time" : "bat";
+  let apRange = ["chg", "h24", "day", "week", "month"].includes(localStorage.getItem("pwr_ap_range")) ? localStorage.getItem("pwr_ap_range") : "day";
+  let appsBusy = false;
+  async function loadApps() {
+    if (appsBusy) return; appsBusy = true;
+    try {
+      let txt = "";
+      try { const r = await fetch("apps.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
+      if (!txt || txt.indexOf("{") < 0) { try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/apps.json 2>/dev/null")); } catch (e) {} }
+      const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
+      if (i >= 0 && j > i) { apData = JSON.parse(txt.slice(i, j + 1)); }
+    } catch (e) {}
+    appsBusy = false; renderApps();
+  }
+  function setApMetric(m) { apMetric = m; localStorage.setItem("pwr_ap_metric", m); renderApps(); }
+  function setApRange(r) { apRange = r; localStorage.setItem("pwr_ap_range", r); renderApps(); }
+  function renderApps() {
+    const box = document.getElementById("ap-list"); if (!box) return;
+    ["bat", "time"].forEach(m => document.getElementById("ap-m-" + m).classList.toggle("active", m === apMetric));
+    ["chg", "h24", "day", "week", "month"].forEach(r => document.getElementById("ap-r-" + r).classList.toggle("active", r === apRange));
+    const note = document.getElementById("ap-note"), empty = t => { box.innerHTML = `<div class="hist-item" style="justify-content:center;color:var(--fg-muted);text-align:center;">${t}</div>`; };
+    if (!apData) { empty("COLLECTING... the first app snapshot lands about a minute after the daemon starts"); note.textContent = ""; return; }
+    const fmtDay = t => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase() + " " + new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    let rows = [], tot = 0, val, sub;
+    if (apMetric === "bat") {
+      const R = (apData.r && apData.r[apRange]) || { rows: [], tot: 0 };
+      rows = R.rows || []; tot = Number(R.tot) || 0;
+      val = r => (tot > 0 ? (100 * r.m / tot).toFixed(1) : "0.0") + "%"; sub = r => Math.round(r.m) + " mAh";
+      note.textContent = apRange === "chg"
+        ? "SINCE LAST CHARGE \u2022 Android's own power estimate, system apps included"
+        : "ESTIMATE FROM ANDROID'S POWER MODEL \u2022 " + (Number(apData.first) > 0 ? "logging since " + fmtDay(apData.first) : "logging just started") + " \u2022 unplugged use only";
+      if (!rows.length) { empty(Number(apData.ok) === 0 ? "No per-app battery data from this ROM yet.<br>A sample was saved to /data/adb/oplus_batt_pro/appdbg.txt" : "COLLECTING... this range fills in as the log runs (every 15 min)"); return; }
+    } else {
+      const k = (apRange === "week" || apRange === "month") ? apRange : "day";
+      rows = ((apData.use && apData.use[k]) || []).map(x => ({ p: x.p, s: x.s, u: -1, k: x.p, m: x.t }));
+      tot = 0;
+      const dur = s => { const m = Math.round(s / 60); return m < 1 ? Math.round(s) + "s" : m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+      val = r => dur(r.m); sub = r => "";
+      note.textContent = "SYSTEM USAGE STATS \u2022 " + (k === "day" ? "TODAY" : k === "week" ? "THIS WEEK" : "THIS MONTH") + (apRange === "chg" || apRange === "h24" ? " (CHARGE / 24H use today)" : "") + " \u2022 time on screen";
+      if (!rows.length) { empty("No screen-time data from the system yet"); return; }
+    }
+    const top = Math.max(...rows.map(r => r.m), 0.0001);
+    box.innerHTML = rows.slice(0, 12).map((r, i) => {
+      const w = Math.max(3, Math.round(100 * r.m / top)), col = i === 0 ? "var(--signal-red)" : "var(--fg)";
+      return `<div class="hist-item" style="flex-direction:column;align-items:stretch;gap:7px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div style="min-width:0;"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><strong>${i + 1}. ${appName(r)}</strong>${r.s ? ' <span class="tag-pill" style="padding:1px 6px;font-size:9px;">SYS</span>' : ""}</div>
+            <div class="hist-meta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.p || ("uid " + (r.u >= 0 ? r.u : r.k))}</div></div>
+          <div style="text-align:right;flex-shrink:0;"><div class="hist-score">${val(r)}</div>${sub(r) ? `<div class="hist-meta">${sub(r)}</div>` : ""}</div></div>
+        <div style="height:8px;width:${w}%;background:radial-gradient(circle at 4px 4px, ${col} 2.3px, transparent 2.8px) 0 0 / 8px 8px repeat-x;"></div></div>`;
+    }).join("");
+  }
+  renderApps();
+
+  async function clearDrain() {
+    try { await execKsuCommand("touch /data/adb/oplus_batt_pro/drain.reset; echo OK"); toast("DRAIN LOG CLEARED"); }
+    catch (err) { toast("CLEAR FAILED: " + (err && err.message ? err.message : err)); }
+    const box = document.getElementById("dr-list"); box._key = ""; setTimeout(loadDrain, 1500);
+  }
+
+  function toast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(window._toastT);
+    window._toastT = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  /* ==========================================================================
+     UNIVERSAL KERNELSU / KSU-NEXT / SUKISU / APATCH / WEBUI-X ROOT BRIDGE
+     Single-line POSIX shell command with multi-path discovery + sysfs fallback
+     ========================================================================== */
+  const MODID = "coloros_wm_dpi";
+  const CMD_GET_STATS =
+    'D=/data/adb/oplus_batt_pro; E=""; ' +
+    'for s in /data/adb/modules/' + MODID + '/bin/get_stats.sh /data/adb/modules_update/' + MODID + '/bin/get_stats.sh "$D/bin/get_stats.sh"; do ' +
+    '[ -f "$s" ] || continue; O=$(sh "$s" 2>&1); ' +
+    'case "$O" in *\'"capacity"\'*) printf "%s\\n" "$O"; exit 0;; esac; E="$s: $O"; done; ' +
+    'echo "OPLUS_BMS_ERROR: ${E:-get_stats.sh not found}"; exit 1';
+
+  const CMD_START_DAEMON =
+    'for d in /data/adb/modules/' + MODID + '/bin /data/adb/modules_update/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
+    '[ -f "$d/start_daemon.sh" ] && { sh "$d/start_daemon.sh" >/dev/null 2>&1; break; }; done; echo OK';
+
+  const CMD_RESET =
+    'for s in /data/adb/oplus_batt_pro/bin/reset_calib.sh /data/adb/modules/' + MODID + '/bin/reset_calib.sh; do ' +
+    '[ -f "$s" ] && { sh "$s" && exit 0; }; done; ' +
+    'rm -f /data/adb/oplus_batt_pro/session_state.env /data/adb/oplus_batt_pro/history.jsonl /data/adb/oplus_batt_pro/live_stats.json; echo OK';
+
+  function waitForBridge(maxWaitMs = 3000) {
+    return new Promise(resolve => {
+      const started = Date.now();
+      const check = () => {
+        const bridge = window.ksu;
+        if (bridge && typeof bridge.exec === "function") return resolve(true);
+        if (Date.now() - started >= maxWaitMs) return resolve(false);
+        setTimeout(check, 100);
+      };
+      check();
+    });
+  }
+
+  /* ---- Transports -------------------------------------------------------------------
+     Different managers (KernelSU, KernelSU-Next, SukiSU, APatch, WebUI-X, MMRL) expose
+     slightly different `ksu.exec` overloads, so every one is tried and the first that
+     returns valid telemetry is remembered.
+       async3 : ksu.exec(cmd, optionsJson, callbackName)   <- documented API
+       async2 : ksu.exec(cmd, callbackName)
+       sync   : ksu.exec(cmd) -> stdout string
+       file   : fetch("live_stats.json") written by the background daemon into webroot/
+     ------------------------------------------------------------------------------- */
+  const TRANSPORT_TIMEOUT_MS = 4000;
+
+  function execViaCallback(cmd, withOptions) {
+    return new Promise((resolve, reject) => {
+      const bridge = window.ksu;
+      const cbName = "_ksu_cb_" + Date.now() + "_" + Math.floor(Math.random() * 1e6);
+      let settled = false;
+      const done = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+        fn(val);
+      };
+      const timer = setTimeout(() => done(reject, new Error("callback timed out")), TRANSPORT_TIMEOUT_MS);
+      window[cbName] = (errno, stdout, stderr) => {
+        // Some forks pass a single object instead of (errno, stdout, stderr)
+        if (errno && typeof errno === "object") {
+          stderr = errno.stderr; stdout = errno.stdout; errno = errno.errno;
+        }
+        const out = String(stdout == null ? "" : stdout);
+        if (out.trim()) return done(resolve, out);
+        done(reject, new Error("exit " + errno + ", empty stdout" + (stderr ? ": " + String(stderr).trim().slice(0, 160) : "")));
+      };
+      try {
+        if (withOptions) bridge.exec(cmd, "{}", cbName);
+        else bridge.exec(cmd, cbName);
+      } catch (err) {
+        done(reject, err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  async function execSync(cmd) {
+    const result = window.ksu.exec(cmd);
+    const resolved = (result && typeof result.then === "function") ? await result : result;
+    const out = typeof resolved === "string" ? resolved : (resolved && resolved.stdout) || "";
+    if (!String(out).trim()) throw new Error("empty output");
+    return String(out);
+  }
+
+  async function execFile() {
+    const res = await fetch("live_stats.json?t=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return await res.text();
+  }
+
+  const TRANSPORTS = [
+    { name: "async3", needsBridge: true,  run: cmd => execViaCallback(cmd, true) },
+    { name: "async2", needsBridge: true,  run: cmd => execViaCallback(cmd, false) },
+    { name: "sync",   needsBridge: true,  run: cmd => execSync(cmd) },
+    { name: "file",   needsBridge: false, run: () => execFile() }
+  ];
+  let preferredTransport = null;
+  let activeTransport = "";
+
+  function parseStats(raw) {
+    const text = String(raw || "");
+    const s = text.indexOf("{"), e = text.lastIndexOf("}");
+    if (s < 0 || e < s) throw new Error("no JSON in output: " + JSON.stringify(text.trim().slice(0, 160)));
+    let data;
+    try { data = JSON.parse(text.slice(s, e + 1)); }
+    catch (err) { throw new Error("bad JSON: " + err.message); }
+    if (!Object.prototype.hasOwnProperty.call(data, "capacity")) throw new Error("JSON missing capacity");
+    return data;
+  }
+
+  async function fetchStats() {
+    const hasBridge = !!(window.ksu && typeof window.ksu.exec === "function");
+    const order = TRANSPORTS.filter(t => hasBridge || !t.needsBridge);
+    if (preferredTransport) {
+      const i = order.findIndex(t => t.name === preferredTransport);
+      if (i > 0) order.unshift(order.splice(i, 1)[0]);
+    }
+    const errors = [];
+    if (!hasBridge) errors.push("ksu bridge unavailable (open from the root manager, not a browser)");
+    for (const t of order) {
+      try {
+        const raw = await t.run(CMD_GET_STATS);
+        const data = parseStats(raw);
+        if (t.name === "file") {
+          const age = Math.floor(Date.now() / 1000) - Number(data.ts || 0);
+          if (data.ts && age > 30) throw new Error("snapshot is " + age + "s old (daemon stopped?)");
+        }
+        preferredTransport = t.name;
+        activeTransport = t.name;
+        return data;
+      } catch (err) {
+        errors.push(t.name + ": " + (err && err.message ? err.message : err));
+        if (preferredTransport === t.name) preferredTransport = null;
+      }
+    }
+    throw new Error(errors.join(" | "));
+  }
+
+  async function execKsuCommand(cmd) {
+    const hasBridge = !!(window.ksu && typeof window.ksu.exec === "function");
+    if (!hasBridge) throw new Error("KernelSU WebUI bridge unavailable. Open this page from the root manager.");
+    const errors = [];
+    for (const t of TRANSPORTS.filter(t => t.needsBridge)) {
+      try { return await t.run(cmd); }
+      catch (err) { errors.push(t.name + ": " + (err && err.message ? err.message : err)); }
+    }
+    throw new Error(errors.join(" | "));
+  }
+
+  let lastDaemonKick = 0;
+  function ensureDaemon() {
+    const now = Date.now();
+    if (now - lastDaemonKick < 30000) return;
+    lastDaemonKick = now;
+    execKsuCommand(CMD_START_DAEMON).catch(() => {});
+  }
+
+
+  /* Hero number = the Action screen "run process", ported 1:1:
+       SCAN   random digits + comet sweep      (24+ frames @ 90 ms, waits for the real read)
+       GLITCH the real digits break into dots  (9 frames @ 70 ms)
+       PULSE  a single dot pulses              (8 frames @ 90 ms)
+       REVEAL the value grows from the centre  (3 steps @ 120 ms)
+       LOCK   final value (the staggered wave then keeps running)
+     Plays on open, on tap of the number, and when the app comes back to the foreground.
+     After that, value changes only re-roll the characters that changed. */
+  const heroState = { target: null, playing: false, played: false };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const rnd = n => Math.floor(Math.random() * n);
+  const isDigit = c => c >= "0" && c <= "9";
+  const HERO_PLACEHOLDER = "00.00%";
+
+  function heroBuild(el, text) {
+    const chars = String(text).split("");
+    if (!el._spans || el._spans.length !== chars.length) {
+      el.innerHTML = chars.map((c, i) =>
+        `<span class="hc${i === chars.length - 1 && c === "%" ? " unit" : ""}" style="--i:${i}">${c}</span>`
+      ).join("");
+      el._spans = Array.from(el.children);
+    }
+    el._chars = chars.slice();
+    return chars;
+  }
+
+  function heroPaint(el, cells) {
+    cells.forEach((c, i) => {
+      const sp = el._spans[i];
+      sp.textContent = c.t;
+      sp.style.visibility = c.hide ? "hidden" : "";
+      sp.style.opacity = c.o == null ? "" : c.o;
+      sp.style.transform = c.s ? `scale(${c.s})` : "";
+    });
+  }
+
+  function heroSweep(f) {              // comet that bounces left <-> right (same maths as action.sh)
+    const N = 17;
+    let p = f % (2 * (N - 1)), dir = 1;
+    if (p >= N) { p = 2 * (N - 1) - p; dir = -1; }
+    const out = [];
+    for (let k = 0; k < N; k++) {
+      const d = (p - k) * dir;
+      out.push(d === 0 ? "●" : d === 1 ? "•" : (d > 1 && d < 6) ? "·" : " ");
+    }
+    return out.join(" ");
+  }
+
+  async function playHero() {
+    if (heroState.playing) return;
+    heroState.playing = true;
+    const el = document.getElementById("hero-health");
+    const sw = document.getElementById("hero-sweep");
+    el._spans && el._spans.forEach(s => clearTimeout(s._t));
+
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let chars = heroBuild(el, heroState.target || HERO_PLACEHOLDER);
+    if (reduce) {
+      heroPaint(el, chars.map(t => ({ t })));
+      heroState.played = true; heroState.playing = false; return;
+    }
+
+    el.classList.add("seq");
+    sw.classList.add("on");
+    let f = 0;
+    const dotAt = () => chars.indexOf(".");
+    const fixedAt = i => i === dotAt() || i === chars.length - 1;
+
+    // 1) SCAN — digits cycle randomly, "." and "%" stay; wait for the real value (max ~11 s)
+    while (f < 24 || (!heroState.target && f < 120)) {
+      heroPaint(el, chars.map((c, i) => ({ t: fixedAt(i) ? c : String(rnd(10)) })));
+      sw.textContent = heroSweep(f++);
+      await sleep(90);
+    }
+    chars = heroBuild(el, heroState.target || HERO_PLACEHOLDER);
+    const n = chars.length, di = dotAt();
+
+    // 2) GLITCH — the real digits break apart into scattered dots
+    for (let k = 1; k <= 9; k++) {
+      heroPaint(el, chars.map((c, i) => {
+        if (rnd(10) < k) return i === di ? { t: ".", o: 0.4 } : { t: [".", ":", "'"][rnd(3)], o: 0.7 };
+        return { t: c };
+      }));
+      sw.textContent = heroSweep(f++);
+      await sleep(70);
+    }
+
+    // 3) PULSE — everything blank except one dot that pulses
+    for (let k = 0; k <= 7; k++) {
+      const sz = [0.7, 1.2, 2.0, 1.2][k % 4];
+      heroPaint(el, chars.map((c, i) => {
+        if (i === di) return { t: ".", s: sz };
+        if (i === di + 1 && k >= 6) return { t: ".", o: 0.35 };
+        return { t: c, hide: true };
+      }));
+      sw.textContent = heroSweep(f++);
+      await sleep(90);
+    }
+
+    // 4) REVEAL — the value grows out of the centre
+    for (let k = 1; k <= 3; k++) {
+      const lim = k === 3 ? 99 : (n % 2 === 0 ? 2 * k - 1 : 2 * k);
+      heroPaint(el, chars.map((c, i) => {
+        const d = Math.abs(2 * i - (n - 1));
+        return d <= lim ? { t: c } : { t: ".", o: i === di ? 0.5 : 0.35 };
+      }));
+      sw.textContent = heroSweep(f++);
+      await sleep(120);
+    }
+
+    // 5) LOCK
+    heroPaint(el, chars.map(t => ({ t })));
+    sw.textContent = heroSweep(f++);
+    await sleep(550);
+    sw.classList.remove("on");
+    el.classList.remove("seq");
+    el._chars = chars.slice();
+    heroState.played = true;
+    heroState.playing = false;
+    // the value may have moved while the sequence was running
+    if (heroState.target && heroState.target !== chars.join("")) heroRoll(el, heroState.target);
+  }
+
+  function heroRoll(el, full) {
+    const chars = full.split("");
+    if (!el._spans || el._spans.length !== chars.length) heroBuild(el, full);
+    chars.forEach((c, i) => {
+      if (el._chars[i] === c) return;
+      el._chars[i] = c;
+      const span = el._spans[i];
+      clearTimeout(span._t);
+      if (!isDigit(c)) { span.textContent = c; return; }
+      let n = 0;
+      const roll = () => {
+        if (++n >= 8) { span.textContent = c; return; }
+        span.textContent = String(rnd(10));
+        span._t = setTimeout(roll, 45);
+      };
+      span._t = setTimeout(roll, i * 70);
+    });
+  }
+
+  function setHeroText(el, text, suffix) {
+    const full = String(text) + (suffix || "");
+    heroState.target = full;
+    if (heroState.playing) return;           // the running sequence picks the value up
+    if (!heroState.played) { playHero(); return; }
+    heroRoll(el, full);
+  }
+
+  function replayHero() {
+    if (heroState.playing || !heroState.target) return;
+    heroState.played = false;
+    playHero();
+  }
+
+  function clearError() {
+    document.getElementById("err-line").classList.add("hidden");
+  }
+
+  function pushStreamError(errText) {
+    const safe = String(errText).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const el = document.getElementById("err-line");
+    el.innerHTML = `ROOT BRIDGE ERROR (${safe}) \u2022 Grant this WebUI root in the manager, then reopen`;
+    el.classList.remove("hidden");
+  }
+
+  /* ---- Settings (persisted by the root shell into /data/adb/oplus_batt_pro/config.env) ---- */
+  const CONFIG_RULES = {
+    DUAL_MODE:   v => /^(auto|on|off)$/.test(v),
+    TEMP_OFFSET: v => /^-?\d{1,2}(\.\d)?$/.test(v) && Math.abs(Number(v)) <= 15,
+    DESIGN_MAH:  v => /^\d{1,5}$/.test(v) && (Number(v) === 0 || (Number(v) >= 1000 && Number(v) <= 20000)),
+    VIBRATE:     v => /^[01]$/.test(v),
+    SOUND:       v => /^[01]$/.test(v),
+    DRAINLOG:    v => /^[01]$/.test(v)
+  };
+
+  async function testHaptics() {
+    const cmd = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
+      '[ -f "$d/haptic.sh" ] && { sh "$d/haptic.sh"; exit 0; }; done; echo NO_HAPTIC_SCRIPT';
+    toast("TESTING HAPTICS...");
+    try {
+      const out = String(await execKsuCommand(cmd));
+      if (out.indexOf("OK method=") >= 0) toast("HAPTICS OK (" + out.trim().split("\n").pop() + ")");
+      else toast("NO VIBRATION INTERFACE ACCEPTED");
+    } catch (err) {
+      toast("HAPTIC TEST FAILED: " + (err && err.message ? err.message : err));
+    }
+  }
+
+  async function setConfig(key, value) {
+    value = String(value);
+    if (!CONFIG_RULES[key] || !CONFIG_RULES[key](value)) { toast("INVALID VALUE"); return false; }
+    const cmd = 'D=/data/adb/oplus_batt_pro; mkdir -p "$D"; touch "$D/config.env"; ' +
+      'grep -v "^' + key + '=" "$D/config.env" > "$D/config.env.tmp"; ' +
+      'echo "' + key + '=' + value + '" >> "$D/config.env.tmp"; ' +
+      'mv -f "$D/config.env.tmp" "$D/config.env" && echo OK';
+    try {
+      await execKsuCommand(cmd);
+      toast("SAVED " + key.replace("_", " ") + " = " + value.toUpperCase());
+      setTimeout(() => refreshAll(false), 60);
+      return true;
+    } catch (err) {
+      toast("SAVE FAILED: " + (err && err.message ? err.message : err));
+      return false;
+    }
+  }
+
+  function stepTempOffset(delta) {
+    const cur = Number((latestData && latestData.temp_offset) || 0);
+    const next = Math.max(-15, Math.min(15, Math.round((cur + delta) * 2) / 2));
+    setConfig("TEMP_OFFSET", next.toFixed(1).replace(/\.0$/, ""));
+  }
+
+  function applyDesign() {
+    const raw = document.getElementById("set-des-input").value.trim();
+    setConfig("DESIGN_MAH", raw === "" ? "0" : raw);
+  }
+
+  function syncSettings(d) {
+    const mode = d.dual_mode || "auto";
+    ["auto", "on", "off"].forEach(m =>
+      document.getElementById("dual-" + m).classList.toggle("active", m === mode));
+    const dual = !!Number(d.is_dual_cell);
+    document.getElementById("set-badge").textContent = mode.toUpperCase();
+    document.getElementById("set-dual-note").textContent =
+      (mode === "auto" ? "AUTO • detected " : mode === "on" ? "FORCED ON • " : "FORCED OFF • ") +
+      (dual ? "2 cells (pack W = 2 × cell)" : "1 cell");
+    const off = Number(d.temp_offset || 0);
+    document.getElementById("set-temp-val").textContent = (off > 0 ? "+" : "") + off.toFixed(1) + " °C";
+    document.getElementById("set-temp-note").textContent =
+      "Source: " + String(d.temp_src || "?").toUpperCase() + " • raw " + (Number(d.temp_c) - off).toFixed(1) + " °C";
+    const snd = Number(d.sound) !== 0;
+    Sfx.enabled = snd;
+    document.getElementById("snd-on").classList.toggle("active", snd);
+    document.getElementById("snd-off").classList.toggle("active", !snd);
+    document.getElementById("set-snd-note").textContent = snd ? "ON \u2022 ticks with the scan, tap once to unlock" : "OFF \u2022 silent scan";
+    const dl = Number(d.drainlog) !== 0;
+    document.getElementById("dl-on").classList.toggle("active", dl);
+    document.getElementById("dl-off").classList.toggle("active", !dl);
+    document.getElementById("set-dl-note").textContent = dl ? "ON \u2022 one tiny sample a minute, no app needed" : "OFF \u2022 not logging";
+    const vib = Number(d.vibrate) !== 0;
+    document.getElementById("vib-on").classList.toggle("active", vib);
+    document.getElementById("vib-off").classList.toggle("active", !vib);
+    document.getElementById("set-vib-note").textContent =
+      vib ? "ON • taps and pulses during the run" : "OFF • silent run";
+    const inp = document.getElementById("set-des-input");
+    if (document.activeElement !== inp) inp.value = Number(d.design_cfg) > 0 ? d.design_cfg : "";
+    inp.placeholder = String(d.design_mah || "auto");
+    document.getElementById("set-des-note").textContent =
+      "Using " + d.design_mah + " mAh • " + String(d.design_src || "?").toUpperCase() +
+      (d.design_src === "default" ? " (not readable – set yours)" : "");
+  }
+
+  const setCls = (el, c) => { if (el.className !== c) el.className = c; };
+
+  function updateUI(d) {
+    latestData = d;
+
+    const st = (d.status || "UNKNOWN").toUpperCase();
+    setTxt("status-txt", st + " \u2022 " + (d.chg_tech || "BATTERY"));
+    setCls(document.getElementById("status-pill"), d.status === "Charging" ? "tag-pill live-red" : "tag-pill");
+
+    setTxt("sub-arch", d.is_dual_cell
+      ? `BLP919 DUAL-CELL • SYNC ${d.synced_at || 'LIVE'}`
+      : `OPLUS BMS • SYNC ${d.synced_at || 'LIVE'}`);
+
+    // REAL BATTERY HEALTH = FCC / Design (bms_health), 2 decimals, exactly like the Action report
+    const healthTxt = Number(d.bms_health || 0).toFixed(2);
+    const health = Number(healthTxt);
+    setHeroText(document.getElementById("hero-health"), healthTxt, "%");
+
+    // CONDITION RATING: identical thresholds to action.sh (integer part of the 2-decimal health)
+    const hInt = parseInt(healthTxt, 10);
+    const rating = hInt >= 90 ? "EXCELLENT" : hInt >= 80 ? "GOOD" : hInt >= 70 ? "FAIR" : hInt >= 60 ? "POOR" : "CRITICAL";
+    const warn = Number(d.cycles) >= 1000 ? " \u2022 HIGH CYCLE COUNT" : "";
+    const verdict = document.getElementById("health-verdict");
+    const dotCls = hInt >= 80 ? "" : "red-txt";
+    const verdictHtml = health > 0
+      ? `<span class="${dotCls}" style="${dotCls ? "" : "color:var(--fg);"}">\u25CF</span> <span>CONDITION RATING : ${rating}${warn}</span>`
+      : `<span class="red-txt">\u25CF</span> <span>READING BMS REGISTERS...</span>`;
+    if (verdict._h !== verdictHtml) { verdict._h = verdictHtml; verdict.innerHTML = verdictHtml; }
+
+    setTxt("soc-inline", `${d.capacity}% (${d.cycles} CYC)`);
+
+    // Live Charging Integrator Card
+    const chgCard = document.getElementById("sec-charging");
+    const isCharging = d.status === "Charging" || Number(d.is_charging_session) === 1;
+    const activeTab = document.querySelector(".pill-tab.active").id;
+    if (isCharging && activeTab === "tab-all") {
+      chgCard.classList.remove("hidden");
+      const dCap = Number(d.session_delta_cap || 0);
+      const locked = dCap >= 10;
+      setTxt("chg-lock-pill", locked
+        ? `LOCKED (${dCap}% GAINED)`
+        : `${dCap}% / 10% TO LOCK`);
+      setTxt("chg-range", `Start: ${d.session_start_cap}% → Now: ${d.capacity}%`);
+      setTxt("chg-energy", `+${Number(d.session_wh || 0).toFixed(3)} Wh`);
+      setTxt("chg-mah", `+${Number(d.session_mah || 0)} mAh (+${dCap}%)`);
+      const sec = Number(d.session_sec || 0);
+      setTxt("chg-time", sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec}s`);
+
+      const lit10 = Math.min(10, Math.max(1, dCap));
+      for (let i = 0; i < 10; i++) {
+        const seg = document.getElementById("cseg-" + i);
+        if (!seg) continue;
+        setCls(seg, i === lit10 - 1 ? "p-seg head-red" : i < lit10 ? "p-seg filled" : "p-seg");
+      }
+    } else {
+      chgCard.classList.add("hidden");
+    }
+
+    // Same fields, same numbers as the Action report (all from get_stats.sh)
+    setTxt("m-fcc", `${d.fcc_mah}`);
+    setTxt("m-des", `${d.design_mah}`);
+    setTxt("m-oem", `${d.oem_soh}%`);
+    setTxt("m-auth", Number(d.auth) === 1 ? "AUTH OK" : "BMS");
+
+    // 2x2 Sensor Grid
+    const cellW = Number(d.power_w || 0);
+    const dual = !!Number(d.is_dual_cell);
+    const packW = Math.abs(Number(d.pack_power_w != null ? d.pack_power_w : cellW * (dual ? 2 : 1)));
+    // Series double cell (same as Scene): headline wattage is the full pack power (2 x cell) when ON
+    const shownW = dual ? packW : Math.abs(cellW);
+    const sign = cellW > 0 ? "+" : (cellW < 0 ? "-" : "");
+    setTxt("t-pwr", `${sign}${shownW.toFixed(2)} W`);
+    setTxt("t-pwr-sub", dual
+      ? `Pack: 2 × ${Math.abs(cellW).toFixed(2)} W`
+      : `Cell: ${Math.abs(cellW).toFixed(2)} W`);
+
+    const currVal = Number(d.current_a || 0);
+    const currSign = currVal > 0 ? "+" : "";
+    setTxt("t-curr", `${currSign}${currVal.toFixed(2)} A`);
+    setTxt("t-volt", `@ ${Number(d.voltage_v).toFixed(3)} V (${Number(d.pack_voltage_v || d.voltage_v * 2).toFixed(2)} V pack)`);
+
+    const temp = Number(d.temp_c || 0);
+    setTxt("t-temp", `${temp.toFixed(1)} °C`);
+
+    setTxt("t-rm", `${Number(d.rem_mah || 0).toFixed(0)} mAh`);
+    setTxt("t-rm-sub", `Design: ${d.design_mah} mAh`);
+
+    // 25-Dot Wh Capacity Tank
+    const ratio = Math.max(0, Math.min(1, Number(d.est_full_wh) / Number(d.design_wh || 17.41)));
+    const litCount = Math.round(ratio * 20);
+    setTxt("wh-now", `Usable : ${Number(d.est_full_wh).toFixed(2)} / ${Number(d.design_wh).toFixed(2)} Wh`);
+    setTxt("wh-max", `${Math.round(ratio * 100)}%`);
+    for (let i = 0; i < 20; i++) {
+      const seg = document.getElementById("pseg-" + i);
+      if (!seg) continue;
+      setCls(seg, i === litCount - 1 && litCount > 0 ? "p-seg head-red" : i < litCount ? "p-seg filled" : "p-seg");
+    }
+
+    // Spec Rows
+    setTxt("calib-badge", d.has_scene_data ? "SCENE WH VERIFIED" : "BMS BASELINE");
+    setTxt("r-sess", `+${Number(d.session_wh).toFixed(3)} Wh (+${d.session_delta_cap}%)`);
+
+    // History Logs
+    const histBox = document.getElementById("hist-list");
+    const histKey = JSON.stringify(d.history || []);
+    if (histKey === histBox._key) { /* unchanged: no DOM work */ }
+    else if ((histBox._key = histKey), Array.isArray(d.history) && d.history.length > 0) {
+      const fmtDur = s => { s = Math.round(s || 0); return s < 60 ? `${s}s` : (s < 3600 ? `${Math.round(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`); };
+      histBox.innerHTML = d.history.map(item => {
+        const hv = Number(item.health) > 0;
+        const span = Number(item.span || 0);
+        const legacy = item.span === undefined;            // logged by an older build: Wh was per-cell (half)
+        const hNum = Number(item.health);
+        const odd = hv && (hNum < 55 || hNum > 110);
+        const err = span >= 2 ? Math.max(1, Math.round(50 / span)) : 0;
+        const hTxt = !hv ? "&mdash;" : (legacy ? "~" : (span < 10 ? "~" : "")) + hNum.toFixed(1) + "%";
+        const hMeta = hv
+          ? (legacy ? "old log \u2022 half Wh" : `${odd ? "outlier \u2022 " : ""}\u00B1${err}% \u2022 ${span}% span`)
+          : (legacy ? "old log \u2022 no estimate" : (Number(item.delta) < 2 ? "1% step \u2022 too small" : "not enough ticks"));
+        const hCol = !hv || legacy ? "var(--fg-muted)" : (odd ? "var(--signal-red)" : (span < 10 ? "var(--fg-muted)" : ""));
+        return `
+        <div class="hist-item">
+          <div>
+            <div><strong>${item.range}</strong> (+${item.delta}%) • +${Number(item.wh).toFixed(2)} Wh</div>
+            <div class="hist-meta">${item.date} • ${fmtDur(item.sec)} session</div>
+          </div>
+          <div>
+            <div class="hist-score" style="${hCol ? "color:" + hCol : ""}">${hTxt}</div>
+            <div class="hist-meta">${hMeta}</div>
+          </div>
+        </div>
+      `;}).join("");
+    } else {
+      histBox.innerHTML = `
+        <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">
+          Plug in to start logging. Every charge is recorded.
+        </div>`;
+    }
+
+    syncSettings(d);
+    clearError();
+    if (window.__chgAnim) window.__chgAnim(d);
+  }
+
+  let refreshing = false;
+  async function refreshAll(manual = false) {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const data = await fetchStats();
+      updateUI(data);
+      if (Number(data.daemon_alive) !== 1) ensureDaemon();
+      if (manual) toast("SYNCED WITH ACTION & BMS");
+    } catch (err) {
+      document.getElementById("status-txt").textContent = "RETRYING";
+      pushStreamError(String(err && err.message ? err.message : err));
+      if (manual) toast("SYNC ERROR: " + (err && err.message ? err.message : err));
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  async function resetLogs() {
+    try {
+      await execKsuCommand(CMD_RESET);
+      toast("WH LOGS CLEARED");
+      refreshAll(false);
+    } catch (err) {
+      toast("RESET FAILED: " + err);
+    }
+  }
+
+  (async function boot() {
+    const savedTheme = localStorage.getItem("pwr_theme");
+    if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
+    render9x9Icons();
+    initDots();
+    const heroEl = $("hero-health");
+    heroEl.title = "Tap to replay the scan";
+    heroEl.addEventListener("click", () => Run.start());
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && !Run.active) replayHero(); });
+    // opened from Action? -> full-screen run process; opened from the module's WebUI button -> quick hero scan
+    if (await checkRunRequest()) Run.start(); else playHero();
+    await waitForBridge(2500);
+    ensureDaemon();
+    const loop = async () => {
+      if (!document.hidden) await refreshAll(false);
+      setTimeout(loop, (latestData && latestData.status === "Charging") ? 1500 : 4000);
+    };
+    loop();
+  })();
+
+  /* ==========================================================================
+     CHARGE ANIMATION — the live ripple only.
+     Concentric dot-matrix ripples radiate from the % readout while charging, one red
+     pulse ring + one haptic tick per second, ripple speed follows the charging watts.
+       • phase is INTEGRATED (phase += speed * dt) and the speed is eased, so a new watt
+         reading changes the speed smoothly instead of teleporting the whole wave
+       • the 1-second pulse is derived from the frame clock, not from setInterval,
+         so it can never drift or restart late when the main thread is busy
+       • ripples fade in when you plug in and fade out when you unplug
+     ========================================================================== */
+  const Charge = (() => {
+    const COLS = 45, ROWS = 21, CX = 22, CY = 10, N = COLS * ROWS;
+    const cv = $("ca-cv");
+    const dm = new DotMatrix(cv, COLS, ROWS, { colors: themeCols, dim: () => cssv("--grey"), bgGrid: true });
+    const D = dm.distFrom(CX, CY), skip = new Uint8Array(N);
+    // per-dot constants worked out once, so the frame loop is one sin() + a couple of multiplies per dot
+    const FADE = new Float32Array(N), PHD = new Float32Array(N);
+    for (let i = 0; i < N; i++) { FADE[i] = Math.max(0.12, 1 - D[i] / 30 * 0.8); PHD[i] = D[i] / 6.5; }
+    let IDX = new Uint16Array(N), NI = 0;                        // dots that are not under the % readout
+    const canV = "vibrate" in navigator;
+    const hsEl = $("ca-hs");
+    let L = { chg: false, watts: 0, cap: 1 }, phase = 0, spd = 0.5, amp = 0, t0 = 0, lastBeat = -1, beats = 0, vib = true, demoUntil = 0, wasOn = false, txt = "", tx = 0, tw = 0, dtS = 16.7;
+    try { if (localStorage.getItem("ca_vib") === "0") vib = false; } catch (e) {}
+    $("ca-vib").textContent = "VIBRATE: " + (vib ? "ON" : "OFF");
+
+    /* ---- haptics ----------------------------------------------------------------------------------------------
+       navigator.vibrate() is blocked inside the root manager's WebView (no user-activation / no VIBRATE permission), which
+       is why the ticks never fired. Haptics now go through the root shell, exactly like the run process does:
+         probe   one tiny pulse, finds out which vibration interface this ROM accepts (result is cached on the phone)
+         tick    a short timed plan "ms:dur ms:dur ..." (20 beats) played by haptic.sh against the uptime clock, so every
+                 tick lands on a visual pulse; the page chains the next plan a few seconds before the last one ends,
+                 so the shell is only called ~every 12 s - never once per second - and the UI thread is never touched
+         stop    killed when you unplug, switch tab / scroll away, mute, or leave the app                              */
+    const ROOT = () => typeof execKsuCommand === "function" && !!(window.ksu && typeof window.ksu.exec === "function");
+    const HAP_N = 20, HAP_MS = 18;
+    const HSH = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do [ -f "$d/haptic.sh" ] && ';
+    const cmdProbe = HSH + '{ sh "$d/haptic.sh" probe; exit 0; }; done; echo NO_HAPTIC_SCRIPT';
+    const cmdTick = plan => HSH + '{ ( sh "$d/haptic.sh" tick "' + plan + '" ) >/dev/null 2>&1 & break; }; done; echo OK';
+    const cmdStop = 'pkill -f "haptic.sh tick" 2>/dev/null; echo OK';
+    let probe = 0, hapEnd = 0, hapLat = 100, hapBusy = false, hapPend = false, lastVis = 0;     // probe: 0 unknown, 1 root haptics ok, 2 none
+    function setHs() {
+      hsEl.textContent = probe === 1 ? "HAPTIC OK" : probe === 2 ? (canV ? "HAPTIC (WEB)" : "NO MOTOR") : ROOT() ? "HAPTIC" : canV ? "HAPTIC OK" : "VISUAL ONLY";
+    }
+    setHs();
+    function hapProbe() {
+      if (probe || hapBusy) return; hapBusy = true;
+      execKsuCommand(cmdProbe).then(out => { probe = String(out).indexOf("OK method=") >= 0 ? 1 : 2; }, () => { probe = 2; })
+        .then(() => { hapBusy = false; setHs(); });
+    }
+    function hapArm(now) {
+      if (hapBusy || hapPend || probe !== 1) return;
+      // the very first plan is short (4 beats): it exists to measure the real shell start-up latency, which every
+      // later (20-beat) plan then compensates, so the ticks land on the visual pulses instead of a guessed offset
+      const n = hapEnd ? HAP_N : 4, lead = hapLat + 120;
+      let first = hapEnd > now ? hapEnd : t0 + Math.ceil((now + lead - t0) / 1000) * 1000;   // next beat on the visual 1 s grid
+      if (first - now < lead) first += 1000;
+      const at0 = Math.max(0, Math.round(first - now - hapLat));
+      let plan = ""; for (let i = 0; i < n; i++) plan += (i ? " " : "") + (at0 + i * 1000) + ":" + HAP_MS;
+      hapEnd = first + n * 1000; hapPend = true;
+      const sent = performance.now();
+      execKsuCommand(cmdTick(plan)).then(() => { hapLat = Math.max(30, Math.min(600, performance.now() - sent)); hapPend = false; },
+        () => { hapPend = false; hapEnd = 0; probe = 2; setHs(); });
+    }
+    function hapStop() {
+      if (!hapEnd) return; hapEnd = 0;
+      if (ROOT()) execKsuCommand(cmdStop).catch(() => {});
+    }
+    document.addEventListener("visibilitychange", () => { if (document.hidden) hapStop(); });
+    window.addEventListener("pagehide", hapStop);
+
+    function onData(d) {
+      const dual = Number(d.is_dual_cell), cellW = Number(d.power_w || 0);
+      const packW = Math.abs(Number(d.pack_power_w != null ? d.pack_power_w : cellW * (dual ? 2 : 1)));
+      L = { chg: d.status === "Charging", watts: Math.min(999, Math.round(packW)), cap: Math.max(1, Math.min(100, Math.round(Number(d.capacity) || 1))) };
+    }
+    function layoutText() {
+      txt = L.cap + "%"; tw = textW(txt); tx = (COLS - tw) >> 1; skip.fill(0);
+      for (let y = 5; y <= 15; y++) for (let x = tx - 2; x <= tx + tw + 1; x++) if (x >= 0 && x < COLS) skip[y * COLS + x] = 1;   // keep the number clean
+      NI = 0; for (let i = 0; i < N; i++) if (!skip[i]) IDX[NI++] = i;
+      dm.dirty = true;
+    }
+    function beat() {
+      beats++;
+      const el = $("ca-bc"), t = "BEAT " + String(beats).padStart(3, "0"); if (el.textContent !== t) el.textContent = t;
+      if (probe !== 1 && canV && vib) { try { navigator.vibrate(HAP_MS); } catch (e) {} }   // plain-browser fallback only
+    }
+    function tick(now, dt) {
+      if (!dm.vis) { if (hapEnd && now - lastVis > 1200) hapStop(); return; }      // not on screen: no drawing, no haptics
+      lastVis = now;
+      dtS += (Math.min(dt, 50) - dtS) * 0.25;                                      // smoothed step: one late frame no longer makes the wave jump
+      const on = L.chg || now < demoUntil;
+      amp += ((on ? 1 : 0) - amp) * (1 - Math.exp(-dtS / 240)); if (amp < 0.004) amp = 0; else if (amp > 0.996) amp = 1;
+      if (txt !== L.cap + "%") layoutText();
+      if (!on && amp === 0 && !dm.dirty) { if (wasOn) { wasOn = false; hapStop(); } return; }   // idle & already drawn: nothing to do
+      const w = L.chg ? L.watts : 60, target = 0.5 + Math.min(150, w) / 150 * 1.1;
+      spd += (target - spd) * (1 - Math.exp(-dtS / 450));
+      phase += spd * dtS / 1000; phase -= Math.floor(phase);
+      if (on && !wasOn) { t0 = now; lastBeat = -1; hapStop(); }
+      if (!on && wasOn) hapStop();
+      wasOn = on;
+      let pr = 99;
+      if (on) {
+        const el = now - t0, bi = Math.floor(el / 1000); if (bi !== lastBeat) { lastBeat = bi; beat(); } pr = (el % 1000) / 1000 * 27;
+        if (vib && ROOT()) { if (!probe) hapProbe(); else if (probe === 1 && hapEnd - now < 8000) hapArm(now); }
+      }
+
+      dm.clear();
+      if (amp > 0) {
+        const ph = phase, a = amp, prF = Math.max(0.3, 1 - pr / 30) * a;
+        for (let k = 0; k < NI; k++) {
+          const i = IDX[k], s = Math.sin(TAU * (PHD[i] - ph));
+          if (s > 0.45) { const b = (s - 0.45) / 0.55 * FADE[i] * a; dm.put(i, b, b > 0.55 ? 0 : 2); }
+          const dd = Math.abs(D[i] - pr); if (dd < 1.15) dm.put(i, (1 - dd / 1.15) * prF, 1);
+        }
+      }
+      drawText(dm, txt, tx, 7, 1, 0);
+      dm.draw();
+    }
+    layoutText(); Engine.add(tick, { cap60: true });
+    new MutationObserver(() => dm.recolor()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+    $("ca-play").onclick = () => {                       // restart the ripple from the centre (previews 8 s when not charging)
+      const n = performance.now(); amp = 0; phase = 0; t0 = n; lastBeat = -1; beats = 0; hapStop();
+      if (!L.chg) demoUntil = n + 8000;
+      dm.dirty = true;
+    };
+    $("ca-vib").onclick = function () {
+      vib = !vib; this.textContent = "VIBRATE: " + (vib ? "ON" : "OFF");
+      try { localStorage.setItem("ca_vib", vib ? "1" : "0"); } catch (e) {}
+      if (!vib) hapStop();
+    };
+    return { onData, dm };
+  })();
+  window.__chgAnim = d => Charge.onData(d);
+
+  /* pause decorative CSS animations while they are off-screen (see .paused in the stylesheet) */
+  (function () {
+    if (!window.IntersectionObserver) return;
+    const io = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle("paused", !e.isIntersecting)));
+    document.querySelectorAll(".dot-hero-num, .signal-dot.pulse").forEach(el => io.observe(el));
+  })();
+
+  /* refresh-rate badge */
+  Engine.onRate = hz => { $("ca-fps").textContent = hz + " HZ"; };
+
+  /* ==========================================================================
+     RUN PROCESS — the Action screen as a Web UI.
+     Tapping Action in the root manager opens this page and drops a run request
+     (webroot/run.flag); the page then plays the Nothing dot-matrix scan full-screen:
+       WAKE    bolt + watts spell out, comet sweeps under them
+       FLOW    20-dot bar fills, readout counts up to 100%
+       BREATHE one dot breathes while the real BMS read finishes
+       GLITCH  100% breaks apart, DISSOLVE into sparks
+       DOT     a single dot blinks twice
+       DISC    a disc grows from the centre and reveals the real health value
+       FINAL   HEALTH ▶ xx.xx %  + rating, then the dashboard fades in
+     Everything is timed from the frame clock (same engine as the charge ripple).
+     Haptics: one root-shell pattern is started in the background in sync with the scan
+     (1 lit dot = 1 tick), because WebView blocks navigator.vibrate until the first tap.
+     ========================================================================== */
+
+  /* ==========================================================================
+     SOUND — the run process gets the same beats as the haptics, synthesised live with Web Audio
+     (no audio files). Short dot-matrix ticks that get lower and longer toward the confirm chime.
+     WebView only lets audio start after a touch, so when the scan starts silent a small hint
+     appears; the first tap starts the sound from the exact point the scan has reached.
+     ========================================================================== */
+  const Sfx = (() => {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    let ctx = null, master = null, on = true, plan = null, t0 = 0, sched = false, hint = null;
+    const ensure = () => { if (!AC) return false; if (!ctx) { try { ctx = new AC(); } catch (e) { return false; } } return true; };
+    /* v4.5.5: the level follows the phone's MEDIA volume (and any headphone safety limit); nothing here changes it.
+       Peaks are moderate and a limiter caps any pile-up of overlapping tones, so nothing can spike in earbuds. */
+    const voice = d => d <= 8 ? [2600, 0.012, 0.12] : d <= 14 ? [2000, 0.014, 0.14] : d <= 22 ? [1250, 0.036, 0.20]
+                     : d <= 30 ? [900, 0.058, 0.24] : d <= 45 ? [700, 0.110, 0.30] : d <= 70 ? [880, 0.150, 0.32] : [1320, 0.280, 0.34];
+    function blip(at, dur) {
+      const v = voice(dur), o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = dur >= 45 ? "triangle" : "sine"; o.frequency.setValueAtTime(v[0], at);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(v[2], at + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + v[1]);
+      o.connect(g); g.connect(master); o.start(at); o.stop(at + v[1] + 0.03);
+    }
+    function schedule(fromMs) {
+      if (!ctx || ctx.state !== "running" || !plan) return;
+      if (!master) {
+        master = ctx.createGain(); master.gain.value = 0.85;
+        const lim = ctx.createDynamicsCompressor();
+        lim.threshold.value = -8; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.05;
+        master.connect(lim); lim.connect(ctx.destination);
+      }
+      const base = ctx.currentTime + 0.03;
+      for (let i = 0; i < plan.length; i++) if (plan[i][0] >= fromMs) blip(base + (plan[i][0] - fromMs) / 1000, plan[i][1]);
+      sched = true; hideHint();
+    }
+    function showHint() {
+      if (hint || !on) return;
+      hint = document.createElement("div");
+      hint.textContent = "● TAP FOR SOUND";
+      hint.style.cssText = "position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:99999;pointer-events:none;" +
+        "font:700 10px/1 var(--font-mono,monospace);letter-spacing:.14em;color:#D71921;background:rgba(0,0,0,.65);" +
+        "padding:8px 12px;border:1px solid #D71921;border-radius:999px";
+      document.body.appendChild(hint);
+    }
+    function hideHint() { if (hint) { hint.remove(); hint = null; } }
+    function unlock() {
+      if (!on || !ensure()) return;
+      const go = () => { if (ctx.state === "running" && plan && !sched) schedule(performance.now() - t0); };
+      try { const r = ctx.resume(); if (r && r.then) r.then(go).catch(() => {}); else go(); } catch (e) {}
+    }
+    function play(p) {
+      plan = p; t0 = performance.now(); sched = false;
+      if (!on || !ensure()) return;
+      try { ctx.resume(); } catch (e) {}
+      setTimeout(() => {                                  // 150 ms later: running -> play, still blocked -> ask for a tap
+        if (sched || !plan) return;
+        if (ctx.state === "running") schedule(performance.now() - t0); else showHint();
+      }, 150);
+    }
+    function stop() {
+      plan = null; sched = false; hideHint();
+      if (master && ctx) { const m = master; master = null; try { m.gain.setTargetAtTime(0, ctx.currentTime, 0.015); setTimeout(() => { try { m.disconnect(); } catch (e) {} }, 200); } catch (e) {} }
+    }
+    ["pointerdown", "touchstart", "keydown"].forEach(ev => window.addEventListener(ev, unlock, { capture: true, passive: true }));
+    return { play, stop, unlock, set enabled(v) { on = !!v; if (!on) stop(); }, get enabled() { return on; } };
+  })();
+
+  function testSound() {
+    Sfx.unlock();
+    Sfx.play([[0, 30], [140, 14], [280, 14], [420, 10], [520, 10], [620, 22], [800, 45], [980, 70], [1130, 110]]);
+    toast("PLAYING SOUND TEST");
+    setTimeout(() => Sfx.stop(), 1900);                    // fade the test out
+  }
+
+  const Run = (() => {
+    const COLS = 45, ROWS = 21, CX = 22, CY = 10;
+    const el = $("run"), cv = $("run-cv"), card = el.firstElementChild;
+    const dm = new DotMatrix(cv, COLS, ROWS, { colors: themeCols, dim: () => cssv("--grey") });
+    const D = dm.distFrom(CX, CY);
+    const stageEls = Array.from(el.querySelectorAll(".rs")), bar = $("run-bar"), pctEl = $("run-pct");
+    bar.innerHTML = Array.from({ length: 20 }, () => '<span class="p-seg"></span>').join("");
+    const segs = Array.from(bar.children);
+    // step lengths (ms)
+    const K = { TOK: 150, SWEEP: 30, FLOW: 80, BREATH: 900, GL: 55, DI: 65, ON: 210, OFF: 180, DISC: 48 };
+    const hash = (x, y) => (((x * 73856093) ^ (y * 19349663)) >>> 0) % 1000 / 1000;
+    let st = null, shown = { stage: -9, fill: -1, pct: "" };
+
+    const wattsNow = () => latestData ? Math.min(999, Math.round(Math.abs(Number(latestData.is_dual_cell) ? Number(latestData.pack_power_w != null ? latestData.pack_power_w : latestData.power_w * 2) : Number(latestData.power_w || 0)))) : 0;
+    const healthTxt = () => latestData ? Number(latestData.bms_health || 0).toFixed(2) : "00.00";
+    const ratingOf = h => { const i = parseInt(h, 10); return i >= 90 ? "EXCELLENT" : i >= 80 ? "GOOD" : i >= 70 ? "FAIR" : i >= 60 ? "POOR" : "CRITICAL"; };
+
+    function ui(stage, fill, pct) {                      // touch the DOM only when something changed
+      if (stage !== shown.stage) { shown.stage = stage; stageEls.forEach((li, i) => { li.className = "rs" + (i < stage ? " done" : i === stage ? " act" : ""); }); }
+      if (fill !== shown.fill) { shown.fill = fill; segs.forEach((s, i) => { s.className = "p-seg" + (i === fill - 1 ? " head-red" : i < fill ? " filled" : ""); }); }
+      if (pct !== shown.pct) { shown.pct = pct; pctEl.textContent = pct; }
+    }
+    function sparks(n, rx, rw) { return Array.from({ length: n }, () => [(rx - 4 + Math.random() * (rw + 12)) | 0, (3 + Math.random() * 14) | 0]); }
+
+    /* the haptic timeline mirrors the visual one (offsets in ms from the start of the run) */
+    function hapticPlan(ws) {
+      const H = []; let t = 300;
+      for (let i = 0; i < ws.length; i++) H.push([t + i * K.TOK, i ? 14 : 30]);
+      t += ws.length * K.TOK; const tw = textW(ws);
+      for (let h = 0; h < tw; h++) H.push([t + h * K.SWEEP, 8]);
+      t += (tw + 7) * K.SWEEP + 250;
+      for (let i = 1; i <= 20; i++) H.push([t + (i - 1) * K.FLOW, i === 20 ? 45 : 10]);
+      t += 20 * K.FLOW + 450;
+      for (let b = 0; b < 2; b++) H.push([t + b * K.BREATH + K.BREATH * 0.5, 22]);
+      t += 2 * K.BREATH;
+      const rw = textW("100%"), steps = Math.ceil(rw / 2);
+      for (let k = 0; k < steps; k++) H.push([t + k * K.GL, 8]);
+      t += steps * K.GL;
+      for (let k = 0; k < 10; k++) H.push([t + k * K.DI, 6]);
+      t += 10 * K.DI + 300;
+      for (let b = 0; b < 2; b++) H.push([t + b * (K.ON + K.OFF), 20]);
+      t += 2 * (K.ON + K.OFF); H.push([t, 20]); t += 450;
+      for (let r = 1; r <= 26; r += 2) H.push([t + r * K.DISC, 7]);
+      t += 26 * K.DISC; H.push([t, 70], [t + 150, 110]);
+      return H;
+    }
+    function startHaptics(ws) {
+      if (typeof execKsuCommand !== "function") return;
+      const plan = hapticPlan(ws).map(a => Math.round(a[0]) + ":" + a[1]).join(" ");
+      const cmd = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
+        '[ -f "$d/haptic.sh" ] && { ( sh "$d/haptic.sh" run "' + plan + '" ) >/dev/null 2>&1 & break; }; done; echo OK';
+      execKsuCommand(cmd).catch(() => {});
+    }
+    function stopHaptics() {
+      if (typeof execKsuCommand === "function") execKsuCommand('pkill -f "haptic.sh run" 2>/dev/null; echo OK').catch(() => {});
+    }
+
+    function go(ph, now) { st.ph = ph; st.t0 = now; }
+
+    function tick(now) {
+      if (!st) return;
+      if (!st.tStart) { st.tStart = now; st.t0 = now; }
+      const e = now - st.t0;
+      dm.clear();
+      switch (st.ph) {
+        case "wake": {
+          if (latestData) st.watts = wattsNow();
+          const ws = "B" + st.watts + "W", L = ws.length, tw = textW(ws), tx = (COLS - tw) >> 1;
+          const sweepAt = 300 + L * K.TOK, endAt = sweepAt + (tw + 7) * K.SWEEP + 250;
+          const tok = e < 300 ? 0 : Math.min(L, Math.floor((e - 300) / K.TOK) + 1);
+          drawText(dm, ws.slice(0, tok), tx, 5, 1, 0);
+          if (e >= sweepAt) { const hf = (e - sweepAt) / K.SWEEP; for (let k = 0; k < 8; k++) { const x = hf - k; if (x >= 0 && x < tw) dm.putF(tx + x, 14, 1 - k / 8, 0); } }
+          ui(0, 0, "0%");
+          if (e >= endAt) go("flow", now);
+          break;
+        }
+        case "flow": {
+          const i = Math.min(20, Math.floor(e / K.FLOW) + 1), s = i * 5 + "%";
+          drawText(dm, s, (COLS - textW(s)) >> 1, 4, 1, 0);
+          for (let j = 0; j < 11; j++) dm.putF((j * 4 + now / 40) % COLS, 19, 0.5, 0);
+          ui(i <= 10 ? 1 : 2, i, s);
+          if (e >= 20 * K.FLOW + 450) go("breathe", now);
+          break;
+        }
+        case "breathe": {
+          const b = 0.5 - 0.5 * Math.cos(TAU * ((e % K.BREATH) / K.BREATH));
+          dm.putXY(CX, CY, 0.15 + 0.85 * b, 0); [[1,0],[-1,0],[0,1],[0,-1]].forEach(a => dm.putXY(CX + a[0], CY + a[1], b * 0.45, 0));
+          ui(3, 20, "100%");
+          if ((e >= 2 * K.BREATH && latestData) || e > 9000) { st.RS = "100%"; st.RW = textW("100%"); st.RX = (COLS - st.RW) >> 1; st.sp = []; st.last = -1; go("glitch", now); }
+          break;
+        }
+        case "glitch": {
+          const step = Math.floor(e / K.GL), gc = 1 + 2 * step;
+          if (step !== st.last) { st.last = step; st.sp = sparks(5, st.RX, st.RW); }
+          drawText(dm, st.RS, st.RX, 7, 1, 0, x => x - st.RX < st.RW - gc);
+          drawText(dm, st.RS, st.RX, 7, 1, 1, x => x - st.RX >= st.RW - gc);
+          st.sp.forEach(a => dm.putXY(a[0], a[1], 0.9, 0));
+          ui(3, 20, "100%");
+          if (gc > st.RW) { st.last = -1; go("dissolve", now); }
+          break;
+        }
+        case "dissolve": {
+          const step = Math.floor(e / K.DI), f = Math.min(1, (step + 1) / 10);
+          if (step !== st.last) { st.last = step; st.sp = sparks(4, st.RX, st.RW); }
+          drawText(dm, st.RS, st.RX, 7, 0.75, 1, (x, y) => hash(x, y) > f);
+          st.sp.forEach(a => dm.putXY(a[0], a[1], 0.8, 0));
+          ui(3, 20, "100%");
+          if (e >= 10 * K.DI) go("dot", now);
+          break;
+        }
+        case "dot": {
+          const t = e - 300; let on = false;
+          if (t >= 0) { const c = K.ON + K.OFF; on = t < 2 * c ? (t % c) < K.ON : true; }
+          if (on) dm.putXY(CX, CY, 1, 1);
+          ui(3, 20, "100%");
+          if (t >= 2 * (K.ON + K.OFF) + 450) { st.RS = healthTxt() + "%"; st.RW = textW(st.RS); st.RX = (COLS - st.RW) >> 1; go("disc", now); }
+          break;
+        }
+        case "disc": {
+          const r = Math.min(26, e / K.DISC + 1);
+          for (let i = 0; i < D.length; i++) { const d = D[i]; if (d < r) dm.put(i, d > r - 1.5 ? 0.5 : 0.3, 2); }
+          drawText(dm, st.RS, st.RX, 7, 1, 0, (x, y) => Math.hypot(x - CX, y - CY) < r);
+          ui(4, 20, "100%");
+          if (r >= 26) { showFinal(); go("final", now); }
+          break;
+        }
+        case "final": {
+          const g = e < 150 ? 1 : Math.max(0, 1 - (e - 150) / 480);
+          for (let i = 0; i < D.length; i++) if (D[i] < 26) dm.put(i, (D[i] > 24.5 ? 0.5 : 0.3) * g, 2);
+          drawText(dm, st.RS, st.RX, 7, 1, 0);
+          ui(4, 20, "100%");
+          if (e >= 1500) finish(false);
+          break;
+        }
+      }
+      dm.draw();
+    }
+
+    function showFinal() {
+      const h = healthTxt();
+      $("run-health").textContent = "♡ HEALTH ▶ " + h + " %";
+      $("run-rating").textContent = "◉ " + ratingOf(h);
+      $("run-final").classList.add("on");
+      if (typeof setHeroText === "function") setHeroText($("hero-health"), Number(h).toFixed(2), "%");
+    }
+
+    function start() {
+      if (st) return;
+      st = { ph: "wake", watts: wattsNow(), t0: 0, tStart: 0, RS: "", RW: 0, RX: 0, sp: [], last: -1 };
+      shown = { stage: -9, fill: -1, pct: "" };
+      $("run-final").classList.remove("on");
+      heroState.played = true;                             // the overlay IS the run process; the hero just receives the value
+      el.classList.add("on"); void el.offsetWidth; el.classList.add("show");
+      dm.size();
+      startHaptics("B" + st.watts + "W");
+      Sfx.play(hapticPlan("B" + st.watts + "W"));          // same beats as the haptics, played as sound
+    }
+    function finish(skipped) {
+      if (!st) return;
+      st = null; if (skipped) { stopHaptics(); Sfx.stop(); } else setTimeout(Sfx.stop, 1200);
+      if (latestData) setHeroText($("hero-health"), Number(latestData.bms_health || 0).toFixed(2), "%");
+      el.classList.remove("show");
+      setTimeout(() => { if (!st) { el.classList.remove("on"); dm.clear(); } }, 380);
+    }
+
+    $("run-skip").onclick = () => finish(true);
+    el.addEventListener("click", ev => { if (st && st.ph === "final") finish(false); });
+    Engine.add(tick);
+    new MutationObserver(() => dm.recolor()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return { start, finish, get active() { return !!st; } };
+  })();
+
+  /* Action drops webroot/run.flag (epoch seconds); play the scan once per flag */
+  async function checkRunRequest() {
+    try {
+      const r = await fetch("run.flag?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) return false;
+      const ts = Number(String(await r.text()).trim());
+      if (!ts) return false;
+      const seen = Number(localStorage.getItem("pwr_run_seen") || 0);
+      if (ts <= seen || Date.now() / 1000 - ts > 120) return false;
+      localStorage.setItem("pwr_run_seen", String(ts));
+      return true;
+    } catch (e) { return false; }
+  }
+</script>
+</body>
+</html>

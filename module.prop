@@ -1,0 +1,7 @@
+id=coloros_wm_dpi
+name=BATTERY HEALTH CHECKER
+version=v4.5.5-KSU-NEXT
+versionCode=455
+author=Joe
+description=v4.5.5: DRAIN tab now ranks the apps that use the most battery and screen time (system apps included) for CHARGE / 24H / DAY / WEEK / MONTH. Run-process sound follows the system media volume and vibration uses the system strength (nothing is forced to max). DRAINLOG=0 in config.env turns all logging off. v4.5.4: Drain Log tab, lighter daemon, Nothing banner.
+banner=banner.png

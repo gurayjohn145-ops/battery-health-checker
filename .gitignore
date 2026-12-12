@@ -1,0 +1,6 @@
+*.log
+*.tmp
+drain.json
+apps.json
+live_stats.json
+appdbg.txt
