@@ -1,3 +1,22 @@
+## v4.7.5
+
+### Fixed
+- Charging limit: the module could not find any control file on some shells (seen on Android 17) even though /sys/class/oplus_chg/battery/mmi_charging_enable was present and writable. Nodes were stored as "path|stop|enable" and split with ${x%%|*}, which did not cut at the pipe there. Nodes are now space-separated and read line by line, so the node list is no longer empty.
+- Added a last-resort direct write to mmi_charging_enable by its literal path if the candidate list is ever empty.
+- Auto-discovered nodes are now limited to plain 0/1 switches (e.g. a node holding "0,0,0,0" is skipped).
+- State saved by an older build is dropped and charging is handed back.
+
+### Included from v4.7.4
+- A control file the kernel accepted is no longer rejected because it reads back a different value.
+- A read-only or ignored charge_control_end_threshold no longer blocks the other nodes.
+- The WebUI says why the limit is not working, and the install restarts the old background daemon.
+
+### Diagnostics
+- Copy Diagnostics now shows the shell, SELinux mode, kernel and ROM build, plus a pipe-split self-test line.
+
+### Notes
+- Tested in a simulated sysfs and not yet confirmed on every device. If the limit still does not hold, tap the red status text in Settings, copy the diagnostics and attach them to an issue.
+
 ## v4.7.4
 
 ### Fixed

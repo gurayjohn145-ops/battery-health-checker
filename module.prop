@@ -1,8 +1,8 @@
 id=coloros_wm_dpi
 name=BATTERY HEALTH CHECKER
-version=v4.7.4
-versionCode=474
+version=v4.7.5
+versionCode=475
 author=Joe
-description=v4.7.4: charging limit accepts a control file the kernel took even when it reads back another value (the cause of NO CONTROL NODE ACCEPTED), read-only/ignored charge_control_end_threshold no longer blocks the other nodes, WebUI says why nothing was accepted, richer diagnostics, install restarts the old daemon. v4.7.3: charging limit cuts charging within ~1 second of reaching the limit and the WebUI shows NOT CHARGING while it holds; freeze fix (heavy per-app collector only when the phone is quiet, haptics cannot pile up, boot guard / safe mode)
+description=v4.7.5: charging limit works on shells that do not split "path|0|1" (your phone listed no control file although mmi_charging_enable was writable) - nodes are now space-separated, plus a literal-path fallback and shell self-test in the diagnostics. v4.7.4: charging limit accepts a control file the kernel took even when it reads back another value (the cause of NO CONTROL NODE ACCEPTED), read-only/ignored charge_control_end_threshold no longer blocks the other nodes, WebUI says why nothing was accepted, richer diagnostics, install restarts the old daemon. v4.7.3: charging limit cuts charging within ~1 second of reaching the limit and the WebUI shows NOT CHARGING while it holds; freeze fix (heavy per-app collector only when the phone is quiet, haptics cannot pile up, boot guard / safe mode)
 banner=banner.png
 updateJson=https://raw.githubusercontent.com/gurayjohn145-ops/battery-health-checker/main/update.json
