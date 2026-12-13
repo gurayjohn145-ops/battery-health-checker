@@ -3,6 +3,6 @@ name=BATTERY HEALTH CHECKER
 version=v4.6.0
 versionCode=460
 author=Joe
-description=v4.6.0:
+description=v4.6.0: Battery Monitor hourly dot chart, Doto screen-on/off durations, ColorOS batterystats fallback estimate, smoother 90Hz charge animation, and restored max haptics.
 banner=banner.png
 updateJson=https://raw.githubusercontent.com/gurayjohn145-ops/battery-health-checker/main/update.json

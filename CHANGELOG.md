@@ -1,5 +1,9 @@
 ## v4.6.0
-- Released v4.6.0 build and updated module metadata.
+- Battery Monitor (DRAIN tab): Today / Last 7 days card with last-charge level, Nothing dot-style hourly chart, tap-to-inspect hour %, and dynamic per-app list.
+- Screen On / Screen Off & Apps: Actual durations (3H 00M, 0H 30M) in Doto dot-matrix and dot-bar app rows with % plus time.
+- ROM Battery Data Fix: Extra parsing methods for ColorOS dumpsys batterystats, with a labelled screen-time and drain estimate fallback when missing.
+- Charge Animation & Haptics: Animation rate badge, smoother 90Hz pacing, and restored max haptic amplitude with a ROM fallback.
+- Version & Metadata Cleanup: Aligned version labels across scripts and module metadata.
 
 ## v4.5.7
 - Added a new and fresh look to the Web UI.
