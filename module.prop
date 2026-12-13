@@ -1,8 +1,8 @@
 id=coloros_wm_dpi
 name=BATTERY HEALTH CHECKER
-version=v4.5.7
-versionCode=457
+version=v4.6.0
+versionCode=460
 author=Joe
-description=v4.5.7:
+description=v4.6.0:
 banner=banner.png
 updateJson=https://raw.githubusercontent.com/gurayjohn145-ops/battery-health-checker/main/update.json

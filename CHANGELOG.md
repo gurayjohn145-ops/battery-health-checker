@@ -1,3 +1,6 @@
+## v4.6.0
+- Released v4.6.0 build and updated module metadata.
+
 ## v4.5.7
 - Added a new and fresh look to the Web UI.
 - Added KernelSU Manager OTA update support via `updateJson`.
