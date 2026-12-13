@@ -1,6 +1,6 @@
 {
-  "version": "v4.5.8-KSU-NEXT",
-  "versionCode": 458,
-  "zipUrl": "https://github.com/gurayjohn145-ops/battery-health-checker/releases/download/v4.5.8/BATTERY_HEALTH_CHECKER_v4_5_8.zip",
+  "version": "v4.5.7",
+  "versionCode": 457,
+  "zipUrl": "https://github.com/gurayjohn145-ops/battery-health-checker/releases/download/v4.5.7/BATTERY_HEALTH_CHECKER_v4_5_7.zip",
   "changelog": "https://raw.githubusercontent.com/gurayjohn145-ops/battery-health-checker/main/CHANGELOG.md"
 }
