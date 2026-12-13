@@ -19,6 +19,11 @@ for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/bu
 done
 if [ -n "$_BB" ]; then awk() { "$_BB" awk "$@"; }; elif ! command -v awk >/dev/null 2>&1; then exit 0; fi
 
+# hard limits for every system dump: time-boxed (40 s) and size-capped (25 MB), so a slow system_server can never pile work up
+_DSYS=$(command -v dumpsys)
+if command -v timeout >/dev/null 2>&1 && timeout -k 1 5 true >/dev/null 2>&1; then _TO="timeout -k 3 40"; else _TO=""; fi
+dumpsys() { [ -n "$_DSYS" ] || return 1; $_TO "$_DSYS" "$@" 2>/dev/null | head -c 25000000; }
+
 PLUGGED="${1:-0}"
 DATA_DIR="${DATA_DIR:-/data/adb/oplus_batt_pro}"
 WEB_DIR="${WEB_DIR:-/data/adb/modules/coloros_wm_dpi/webroot}"

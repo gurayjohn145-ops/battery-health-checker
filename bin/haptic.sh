@@ -63,7 +63,16 @@ buzz() {
     return 1
   fi
   [ "$VIB_M" = "0" ] && return 0
-  ( vib_try "$VIB_M" "$1" ) >/dev/null 2>&1 &
+  # at most 3 pulses in flight: if the system is slow, extra pulses are dropped instead of piling up processes
+  for _s in 1 2 3; do
+    eval "_p=\$BZ_$_s"
+    if [ -z "$_p" ] || ! kill -0 "$_p" 2>/dev/null; then
+      ( vib_try "$VIB_M" "$1" ) >/dev/null 2>&1 &
+      eval "BZ_$_s=\$!"
+      return 0
+    fi
+  done
+  return 0
 }
 
 # sleep for $1 milliseconds (fractional sleep works on toybox and busybox)
@@ -81,8 +90,16 @@ play_plan() {
   _lead=$(( _lead * 6 / 10 )); [ "$_lead" -gt 120 ] && _lead=120
   [ -r "${DATA_DIR:-/data/adb/oplus_batt_pro}/config.env" ] && . "${DATA_DIR:-/data/adb/oplus_batt_pro}/config.env" 2>/dev/null
   case "$HAP_LEAD_MS" in ''|*[!0-9]*) ;; *) _lead=$HAP_LEAD_MS ;; esac
-  now_ms; _t0=$NOW
+  # one plan at a time: a newer plan replaces a running older one; plans are capped at 80 pulses
+  _lk="${DATA_DIR:-/data/adb/oplus_batt_pro}/haptic.pid"
+  if [ -r "$_lk" ]; then
+    read -r _op < "$_lk" 2>/dev/null
+    case "$_op" in ''|*[!0-9]*) ;; *) [ "$_op" != "$$" ] && grep -q haptic "/proc/$_op/cmdline" 2>/dev/null && kill "$_op" 2>/dev/null ;; esac
+  fi
+  echo $$ > "$_lk" 2>/dev/null
+  now_ms; _t0=$NOW; _cnt=0
   for _e in $1; do
+    _cnt=$((_cnt + 1)); [ "$_cnt" -gt 80 ] && break
     _at=${_e%%:*}; _du=${_e##*:}
     now_ms; _w=$(( _at - _lead - ( NOW - _t0 ) ))
     [ "$_w" -gt 12 ] && sleep_ms "$_w"

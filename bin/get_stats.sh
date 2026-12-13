@@ -93,6 +93,16 @@ USB_ON=$(read_pos_num "$SYS_ROOT/class/oplus_chg/usb/online" "$SYS_ROOT/class/po
 if [ "$STATUS" = "Unknown" ] && [ "$USB_ON" = "1" ]; then
   STATUS="Charging"
 fi
+# While the module holds charging off at the charging limit, say so: the phone's own status can lag several seconds
+# behind the moment charging was cut (and some ROMs keep printing "Charging" on a held node).
+LIMIT_HOLD=0
+if [ "$STATUS" = "Charging" ] || [ "$STATUS" = "Not charging" ]; then
+  CL_HELD=0; [ -r "$DATA_DIR/chglimit.state" ] && . "$DATA_DIR/chglimit.state" 2>/dev/null
+  if [ "$CL_HELD" = "1" ]; then
+    LIMIT_HOLD="${CHG_LIMIT:-0}"; case "$LIMIT_HOLD" in ''|*[!0-9]*) LIMIT_HOLD=0 ;; esac
+    STATUS="Not charging"
+  fi
+fi
 
 VOLT_RAW=$(read_pos_num "$OPLUS/voltage_now" "$OPLUS/vbat_uv" "$BAT/voltage_now" "$BMS/voltage_now")
 CURR_RAW=$(read_signed_num "$OPLUS/current_now" "$OPLUS/ibat_ua" "$BAT/current_now" "$BMS/current_now")
@@ -207,6 +217,7 @@ NOW_EPOCH=$(date +%s 2>/dev/null || echo 0)
 JSON_OUT=$(awk \
   -v cap="$CAP" \
   -v status="$STATUS" \
+  -v lhold="${LIMIT_HOLD:-0}" \
   -v v_raw="$VOLT_RAW" \
   -v c_raw="$CURR_RAW" \
   -v t_raw="$TEMP_RAW" \
@@ -320,6 +331,7 @@ BEGIN {
   printf "{\n";
   printf "  \"capacity\": %d,\n", cap;
   printf "  \"status\": \"%s\",\n", status;
+  printf "  \"limit_hold\": %d,\n", lhold + 0;
   printf "  \"voltage_v\": %.3f,\n", v_cell;
   printf "  \"pack_voltage_v\": %.2f,\n", v_pack;
   printf "  \"current_a\": %.2f,\n", a_signed;
