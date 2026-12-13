@@ -1,3 +1,7 @@
+## v4.5.7
+- Added KernelSU OTA update support via updateJson.
+- Restored bin scripts and latest build updates.
+
 Changelog
 
 v4.5.6
