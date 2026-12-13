@@ -1,6 +1,6 @@
 #!/system/bin/sh
 ui_print ""
-ui_print "● BATTERY HEALTH CHECKER // v4.7.1"
+ui_print "● BATTERY HEALTH CHECKER // v4.7.3"
 ui_print "  VIBE-NOTHING-UI • BY JOE"
 ui_print "· · · · · · · · · · · · · · · · ·"
 

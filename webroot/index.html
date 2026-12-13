@@ -2075,7 +2075,7 @@
   };
 
   /* ---- Charging limit: config.env holds CHG_LIMIT_ON / CHG_LIMIT, the daemon enforces it and reports in chglimit.json ---- */
-  let lim = { on: 0, limit: 80, held: 0, node: "", fixes: 0, nonode: 0 };
+  let lim = { on: 0, limit: 80, held: 0, node: "", fixes: 0, nonode: 0, unv: 0 };
   function renderLimit() {
     const r = document.getElementById("lim-range"); if (!r) return;
     document.getElementById("lim-on").classList.toggle("active", !!lim.on);
@@ -2084,8 +2084,8 @@
     setTxt("lim-val", r.value + " %");
     const L = Number(r.value);
     setTxt("set-lim-note", !lim.on ? "OFF \u2022 the phone's own limit applies"
-      : lim.held ? "HOLDING AT " + L + " % \u2022 via " + (lim.node || "charge control")
-      : lim.nonode ? "NO CONTROL NODE ACCEPTED \u2022 see chglimit.txt"
+      : lim.held ? "HOLDING AT " + L + " % \u2022 via " + (lim.node || "charge control") + (lim.unv ? " \u2022 UNVERIFIED, TAP TO COPY DIAG" : "")
+      : lim.nonode ? "NO CONTROL NODE ACCEPTED \u2022 TAP HERE TO COPY DIAGNOSTICS"
       : "ACTIVE \u2022 stops at " + L + " %, resumes at " + (L - 2) + " %" + (lim.fixes ? " \u2022 FIXED " + lim.fixes + " EARLY STOP" + (lim.fixes > 1 ? "S" : "") : ""));
   }
   async function loadLimit() {
@@ -2094,7 +2094,7 @@
       try { const r = await fetch("chglimit.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
       if (!txt || txt.indexOf("{") < 0) { try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/chglimit.json 2>/dev/null")); } catch (e) {} }
       const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
-      if (i >= 0 && j > i) { const d = JSON.parse(txt.slice(i, j + 1)); lim = { on: d.on ? 1 : 0, limit: d.limit || 80, held: d.held, node: d.node || "", fixes: d.fixes || 0, nonode: d.nonode }; }
+      if (i >= 0 && j > i) { const d = JSON.parse(txt.slice(i, j + 1)); lim = { on: d.on ? 1 : 0, limit: d.limit || 80, held: d.held, node: d.node || "", fixes: d.fixes || 0, nonode: d.nonode, unv: d.unv || 0 }; }
     } catch (e) {}
     renderLimit();
   }
@@ -2110,6 +2110,26 @@
     setTimeout(loadLimit, 900);
     setInterval(() => { if (!document.hidden && document.getElementById("tab-all").classList.contains("active")) loadLimit(); }, 10000);
   })();
+
+  async function copyLimitDiag() {
+    toast("COLLECTING CHARGE-LIMIT DIAGNOSTICS...");
+    const cmd = 'd=/data/adb/modules/' + MODID + '/bin; [ -f "$d/chglimit.sh" ] || d=/data/adb/oplus_batt_pro/bin; sh "$d/chglimit.sh" diag 2>&1';
+    try {
+      const out = String(await execKsuCommand(cmd)).trim();
+      let ok = false;
+      try { await navigator.clipboard.writeText(out); ok = true; } catch (e) {}
+      if (!ok) {
+        try {
+          const ta = document.createElement("textarea"); ta.value = out; ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+          document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove();
+        } catch (e) {}
+      }
+      toast(ok ? "DIAGNOSTICS COPIED (" + out.split("\n").length + " LINES)" : "COPY BLOCKED - OPEN chglimit.txt IN /data/adb/oplus_batt_pro");
+    } catch (err) {
+      toast("DIAG FAILED: " + (err && err.message ? err.message : err));
+    }
+  }
+  (function () { const n = document.getElementById("set-lim-note"); if (n) { n.style.cursor = "pointer"; n.addEventListener("click", copyLimitDiag); } })();
 
   async function testHaptics() {
     const cmd = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
@@ -2194,7 +2214,7 @@
     latestData = d;
 
     const st = (d.status || "UNKNOWN").toUpperCase();
-    setTxt("status-txt", st + " \u2022 " + (d.chg_tech || "BATTERY"));
+    setTxt("status-txt", Number(d.limit_hold) > 0 ? "NOT CHARGING \u2022 LIMIT " + Number(d.limit_hold) + "%" : st + " \u2022 " + (d.chg_tech || "BATTERY"));
     setCls(document.getElementById("status-pill"), d.status === "Charging" ? "tag-pill live-red" : "tag-pill");
 
     setTxt("sub-arch", d.is_dual_cell

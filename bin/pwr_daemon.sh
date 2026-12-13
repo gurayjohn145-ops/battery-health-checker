@@ -214,13 +214,31 @@ drain_tick() {
 }
 
 # Per-app battery use + screen time (apps_stats.sh) every 15 min, in the background so the loop never stalls.
-APPS_LAST=$(( $(date +%s) - 840 ))      # first run about a minute after the daemon starts
+APPS_LAST=0
 apps_tick() {
+  # The per-app collector (dumpsys batterystats / usagestats) is the one heavy job of this module. It only runs when the
+  # phone is quiet: >= 20 min after boot, screen off, low load, enough free RAM, at most once an hour, never in safe mode.
+  # (After 6 h without a run the screen-off condition is dropped so the list never goes stale.)
   [ "$DRAINLOG" = "0" ] && return 0
-  [ $((NOW_TS - APPS_LAST)) -ge 900 ] || return 0
+  [ "$APPSTATS" = "0" ] && return 0
+  [ -f "$DATA_DIR/safe_mode" ] && return 0
+  _gap=$((NOW_TS - APPS_LAST))
+  [ "$_gap" -ge 3600 ] || return 0
+  _up=0; read -r _up _x < /proc/uptime 2>/dev/null; _up=${_up%%.*}
+  [ "${_up:-0}" -ge 1200 ] 2>/dev/null || return 0
+  if [ "$_gap" -lt 21600 ]; then
+    [ "$(screen_on)" = "0" ] || return 0
+  fi
+  _l1=0; read -r _l1 _x < /proc/loadavg 2>/dev/null; _l1=${_l1%%.*}
+  [ "${_l1:-0}" -le 2 ] 2>/dev/null || return 0
+  _ma=$(awk '/^MemAvailable:/{ print int($2 / 1024); exit }' /proc/meminfo 2>/dev/null)
+  [ "${_ma:-0}" -ge 600 ] 2>/dev/null || return 0
   APPS_LAST=$NOW_TS
   case "$STATUS" in Discharging|Unknown) _ap=0 ;; *) _ap=1 ;; esac
-  [ -f "$SELF_DIR/apps_stats.sh" ] && ( sh "$SELF_DIR/apps_stats.sh" "$_ap" >/dev/null 2>&1 & )
+  if [ -f "$SELF_DIR/apps_stats.sh" ]; then
+    if command -v nice >/dev/null 2>&1; then ( nice -n 19 sh "$SELF_DIR/apps_stats.sh" "$_ap" >/dev/null 2>&1 & )
+    else ( sh "$SELF_DIR/apps_stats.sh" "$_ap" >/dev/null 2>&1 & ); fi
+  fi
 }
 
 if [ -r "$SESS_FILE" ]; then
@@ -228,7 +246,7 @@ if [ -r "$SESS_FILE" ]; then
 fi
 
 while true; do
-  DUAL_MODE="auto"; DRAINLOG=1; CHG_LIMIT_ON=0; CHG_LIMIT=80
+  DUAL_MODE="auto"; DRAINLOG=1; CHG_LIMIT_ON=0; CHG_LIMIT=80; APPSTATS=1
   [ -r "$DATA_DIR/config.env" ] && . "$DATA_DIR/config.env" 2>/dev/null
   case "$DUAL_MODE" in auto|on|off) ;; *) DUAL_MODE="auto" ;; esac
   STATUS=$(read_str "$BAT/status" "$OPLUS/status")
@@ -237,12 +255,20 @@ while true; do
     STATUS="Charging"
   fi
 
+  # NEAR: charging limit on, not holding yet, battery within 2 % of the limit -> poll twice a second and skip the heavy jobs,
+  # so charging is cut within about a second of reaching the limit. (Backs off for CL_RETRY_S when no node accepts a write.)
+  NEAR=0
+  if [ "$CL_OK" = "1" ] && [ "$CHG_LIMIT_ON" = "1" ] && [ "$CL_HELD" != "1" ] && [ "$STATUS" != "Discharging" ] \
+     && [ $(( ${NOW_TS:-0} - ${CL_FAIL_TS:-0} )) -ge "${CL_RETRY_S:-300}" ]; then
+    case "$CHG_LIMIT" in ''|*[!0-9]*) ;; *) [ "${CAP:-0}" -ge $((CHG_LIMIT - 2)) ] 2>/dev/null && NEAR=1 ;; esac
+  fi
+
   # Refresh the JSON snapshot (also copied into webroot) every ~3s: every 3rd 1s tick while
   # charging, every 3s tick while idle.
   SNAP_TICK=$((SNAP_TICK + 1))
   # lighter cadence than before (was 1 s / 3 s): every 2nd 2 s tick while charging, every 4th 5 s tick while idle
   if [ "$STATUS" = "Charging" ]; then SNAP_N=2; else SNAP_N=4; fi
-  if [ -f "$SELF_DIR/get_stats.sh" ] && [ $((SNAP_TICK % SNAP_N)) -eq 1 ]; then
+  if [ "$NEAR" != "1" ] && [ -f "$SELF_DIR/get_stats.sh" ] && [ $((SNAP_TICK % SNAP_N)) -eq 1 ]; then
     sh "$SELF_DIR/get_stats.sh" >/dev/null 2>&1
   fi
 
@@ -252,9 +278,17 @@ while true; do
     [ -z "$CAP" ] && CAP="0"
   fi
   NOW_TS=$(date +%s)
-  [ "$CL_OK" = "1" ] && chglimit_tick
-  drain_tick
-  apps_tick
+  if [ -f "$DATA_DIR/boot_guard" ]; then          # stable for 10 min: the boot guard (see service.sh) is cleared
+    _gu=0; read -r _gu _x < /proc/uptime 2>/dev/null; _gu=${_gu%%.*}
+    [ "${_gu:-0}" -ge 600 ] 2>/dev/null && rm -f "$DATA_DIR/boot_guard"
+  fi
+  if [ "$CL_OK" = "1" ]; then
+    _h0="$CL_HELD"
+    chglimit_tick
+    # the moment the hold starts/ends, refresh the snapshot so the WebUI shows "Not charging" at once
+    [ "$_h0" != "$CL_HELD" ] && [ -f "$SELF_DIR/get_stats.sh" ] && ( sh "$SELF_DIR/get_stats.sh" >/dev/null 2>&1 & )
+  fi
+  if [ "$NEAR" != "1" ]; then drain_tick; apps_tick; fi
 
   if [ "$STATUS" = "Charging" ]; then
     VOLT_RAW=$(read_pos_num "$OPLUS/voltage_now" "$OPLUS/vbat_uv" "$BAT/voltage_now" "$BMS/voltage_now")
@@ -359,7 +393,7 @@ EDGE_W1=$EDGE_W1
 LAST_SEEN_CAP=$LAST_SEEN_CAP
 EOF
     mv "$SESS_FILE.tmp" "$SESS_FILE" 2>/dev/null
-    sleep 2
+    if [ "$NEAR" = "1" ]; then sleep 0.5; else sleep 2; fi
   else
     if [ "$WAS_CHARGING" = "1" ]; then
       WAS_CHARGING=0
@@ -397,6 +431,6 @@ LAST_SEEN_CAP=$LAST_SEEN_CAP
 EOF
       mv "$SESS_FILE.tmp" "$SESS_FILE" 2>/dev/null
     fi
-    sleep 5
+    if [ "$NEAR" = "1" ]; then sleep 0.5; else sleep 5; fi
   fi
 done

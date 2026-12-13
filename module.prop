@@ -1,8 +1,8 @@
 id=coloros_wm_dpi
 name=BATTERY HEALTH CHECKER
-version=v4.7.1
-versionCode=471
+version=v4.7.3
+versionCode=473
 author=Joe
-description=v4.7.1: Battery Monitor card, screen on/off durations, per-app battery fallback, system sounds, max haptics, charging limit that holds
+description=v4.7.3: charging limit cuts charging within ~1 second of reaching the limit and the WebUI shows NOT CHARGING while it holds; freeze fix (heavy per-app collector only when the phone is quiet, haptics cannot pile up, boot guard / safe mode)
 banner=banner.png
 updateJson=https://raw.githubusercontent.com/gurayjohn145-ops/battery-health-checker/main/update.json

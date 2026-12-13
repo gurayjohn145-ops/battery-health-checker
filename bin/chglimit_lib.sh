@@ -1,37 +1,57 @@
-# chglimit_lib.sh (v4.7) - charging limit that actually holds, sourced by pwr_daemon.sh and chglimit.sh
+# chglimit_lib.sh (v4.7.2) - charging limit that actually holds, sourced by pwr_daemon.sh and chglimit.sh
 # Needs: SYS_ROOT DATA_DIR (BAT OPLUS are derived here). The daemon sets CAP STATUS USB_ON NOW_TS and CHG_LIMIT_ON / CHG_LIMIT
 # (from config.env) before every chglimit_tick.
 #
-#  HOLD    plugged in and CAP >= limit  -> stop charging through the first control node this phone accepts (verified: the
-#          battery status must really leave "Charging"), and resume when CAP <= limit - 2 (so it floats instead of flapping).
-#  UNSTICK plugged in, CAP < limit, status "Not charging" for ~20 s (the ROM's own limit / smart-charging stopped it early,
-#          e.g. stuck at 80 % with a 90 % limit) -> every known "charging enabled" node is written back to enabled.
-#          Never forced while the battery is hotter than CHG_UNSTICK_MAX_C (default 45 C).
+#  HOLD    plugged in and CAP >= limit  -> stop charging through the first control node this phone accepts, and resume when
+#          CAP <= limit - 2 (so it floats instead of flapping).
+#          v4.7.2: the check that charging really stopped now waits up to CL_VERIFY_S (20 s) - SuperVOOC / dual-cell chargers
+#          take 5-15 s to leave fast charge, the old 3 s check undid every write and then locked the feature out for 10 min.
+#          A node that took the write but could not be proven is still HELD (reported as UNVERIFIED) instead of being given up.
+#  UNSTICK plugged in, CAP < limit, status "Not charging" for ~20 s (the ROM's own limit / smart-charging stopped it early)
+#          -> every known "charging enabled" node is written back to enabled. Never while hotter than CHG_UNSTICK_MAX_C (45 C).
 #  SAFE    charging is always handed back when the feature is switched off, the daemon stops, the module is removed, or the
 #          battery falls below the resume level. Nothing is written while the feature is off and nothing is held.
 BAT="${BAT:-$SYS_ROOT/class/power_supply/battery}"; OPLUS="${OPLUS:-$SYS_ROOT/class/oplus_chg/battery}"
-CL_STATE="$DATA_DIR/chglimit.state"; CL_JSON="$DATA_DIR/chglimit.json"; CL_DIAG="$DATA_DIR/chglimit.txt"
-CL_HELD=0; CL_NODE=""; CL_FAIL_TS=0; CL_FIX_N=0; CL_FIX_TS=0; CL_FIXES=0; CL_SIG=""; CL_REASSERT_TS=0
+CL_STATE="$DATA_DIR/chglimit.state"; CL_JSON="$DATA_DIR/chglimit.json"; CL_DIAG="$DATA_DIR/chglimit.txt"; CL_LOG="$DATA_DIR/chglimit.log"
+CL_HELD=0; CL_NODE=""; CL_UNV=0; CL_PEND=0; CL_PEND_B4=0; CL_TRY=0; CL_SOFT=""; CL_FAIL_TS=0; CL_FIX_N=0; CL_FIX_TS=0; CL_FIXES=0; CL_SIG=""; CL_REASSERT_TS=0
+CL_VERIFY_S="${CL_VERIFY_S:-20}"; CL_RETRY_S="${CL_RETRY_S:-300}"
 [ -r "$CL_STATE" ] && . "$CL_STATE" 2>/dev/null
 case "$CL_HELD" in 0|1) ;; *) CL_HELD=0 ;; esac
+case "$CL_UNV" in 0|1) ;; *) CL_UNV=0 ;; esac
 
 cl_rd() { _clv=""; for _clp in "$@"; do [ -r "$_clp" ] && { read -r _clv < "$_clp" 2>/dev/null; [ -n "$_clv" ] && { echo "$_clv"; return 0; }; }; done; return 1; }
 
-# path|value that STOPS charging|value that ENABLES charging   (paths contain no spaces)
-cl_nodes() {
-  cat <<EOT
-$OPLUS/mmi_charging_enable|0|1
+# Known control nodes:  path|value that STOPS charging|value that ENABLES charging   (paths contain no spaces)
+CL_LIST="$OPLUS/mmi_charging_enable|0|1
 $BAT/mmi_charging_enable|0|1
+$OPLUS/charging_enable|0|1
+$OPLUS/chg_enable|0|1
+$OPLUS/charge_enable|0|1
 $BAT/battery_charging_enabled|0|1
 $BAT/charging_enabled|0|1
-$SYS_ROOT/class/oplus_chg/battery/charging_enable|0|1
 $BAT/input_suspend|1|0
 $SYS_ROOT/class/qcom-battery/input_suspend|1|0
 $SYS_ROOT/class/qcom-battery/charging_enabled|0|1
 $SYS_ROOT/class/power_supply/usb/input_suspend|1|0
-$SYS_ROOT/class/power_supply/main/input_suspend|1|0
-EOT
+$SYS_ROOT/class/power_supply/main/input_suspend|1|0"
+
+# Extra writable nodes whose NAME says "charging on/off" (same directories only). Mapped by name: *suspend* / *disable* stop
+# with 1, *enable* stops with 0. Fast-charge / wireless / OTG / reverse switches are never touched. Every candidate is
+# verified (and put back if it does nothing), so a wrong guess cannot leave charging off.
+cl_discover() {
+  [ "${CHG_DISCOVER:-1}" = "0" ] && return 0
+  for _clp in "$SYS_ROOT"/class/oplus_chg/*/* "$SYS_ROOT"/class/power_supply/*/* "$SYS_ROOT"/class/qcom-battery/*; do
+    [ -f "$_clp" ] && [ -w "$_clp" ] || continue
+    _cln="${_clp##*/}"
+    case "$_cln" in *fast*|*vooc*|*wls*|*wireless*|*otg*|*reverse*|*boost*|*ship*|*pd_*|*pps*|*dc_*) continue ;; esac
+    case "$CL_LIST" in *"$_clp|"*) continue ;; esac
+    case "$_cln" in
+      input_suspend|*chg*suspend*|*charg*suspend*|*chg*disable*|*charg*disable*) echo "$_clp|1|0" ;;
+      *chg*enable*|*charg*enable*|*chg_en|*charge_en|en_power_path) echo "$_clp|0|1" ;;
+    esac
+  done
 }
+cl_nodes() { echo "$CL_LIST"; cl_discover; }
 
 cl_write() {   # 0 = written (and, where the node can be read, read back as written)
   [ -w "$1" ] || return 1
@@ -40,54 +60,128 @@ cl_write() {   # 0 = written (and, where the node can be read, read back as writ
   [ -z "$_clb" ] || [ "$_clb" = "$2" ]
 }
 
-cl_save() { printf 'CL_HELD=%s\nCL_NODE="%s"\n' "$CL_HELD" "$CL_NODE" > "$CL_STATE.tmp" 2>/dev/null && mv -f "$CL_STATE.tmp" "$CL_STATE" 2>/dev/null; }
+cl_log() {     # one line into the attempt log (kept to the last 60 lines)
+  echo "$(date '+%H:%M:%S') $*" >> "$CL_LOG" 2>/dev/null
+  _cln=$(wc -l < "$CL_LOG" 2>/dev/null); [ "${_cln:-0}" -gt 80 ] && { tail -n 60 "$CL_LOG" > "$CL_LOG.tmp" 2>/dev/null && mv -f "$CL_LOG.tmp" "$CL_LOG" 2>/dev/null; }
+  return 0
+}
 
-cl_json() {   # state for the WebUI, written only when something changed
+cl_cur() {     # |battery current| in mA, 0 when unreadable
+  _clc=$(cl_rd "$OPLUS/current_now" "$BAT/current_now")
+  case "$_clc" in ''|*[!0-9-]*) echo 0; return 0 ;; esac
+  _clc="${_clc#-}"
+  if [ "$_clc" -gt 50000 ]; then echo $((_clc / 1000)); else echo "$_clc"; fi
+}
+
+cl_save() { printf 'CL_HELD=%s\nCL_NODE="%s"\nCL_UNV=%s\n' "$CL_HELD" "$CL_NODE" "$CL_UNV" > "$CL_STATE.tmp" 2>/dev/null && mv -f "$CL_STATE.tmp" "$CL_STATE" 2>/dev/null; }
+
+cl_json() {    # state for the WebUI, written only when something changed
   _clnode="${CL_NODE%%|*}"; _clnode="${_clnode##*/}"
-  _cls="${CHG_LIMIT_ON:-0} ${CHG_LIMIT:-80} $CL_HELD $CL_NODE $CL_FIXES ${CL_FAIL_TS:-0}"
+  _cls="${CHG_LIMIT_ON:-0} ${CHG_LIMIT:-80} $CL_HELD $CL_NODE $CL_FIXES ${CL_FAIL_TS:-0} $CL_UNV"
   [ "$_cls" = "$CL_SIG" ] && return 0; CL_SIG="$_cls"
   _clnf=0; [ "$CL_FAIL_TS" -gt 0 ] 2>/dev/null && [ -z "$CL_NODE" ] && _clnf=1
-  _cljs=$(printf '{"ts":%d,"on":%d,"limit":%d,"held":%d,"node":"%s","fixes":%d,"nonode":%d}' "${NOW_TS:-0}" "${CHG_LIMIT_ON:-0}" "${CHG_LIMIT:-80}" "$CL_HELD" "$_clnode" "$CL_FIXES" "$_clnf")
+  _cljs=$(printf '{"ts":%d,"on":%d,"limit":%d,"held":%d,"node":"%s","fixes":%d,"nonode":%d,"unv":%d}' "${NOW_TS:-0}" "${CHG_LIMIT_ON:-0}" "${CHG_LIMIT:-80}" "$CL_HELD" "$_clnode" "$CL_FIXES" "$_clnf" "$CL_UNV")
   echo "$_cljs" > "$CL_JSON" 2>/dev/null
   [ -d "${WEB_DIR:-/data/adb/modules/coloros_wm_dpi/webroot}" ] && echo "$_cljs" > "${WEB_DIR:-/data/adb/modules/coloros_wm_dpi/webroot}/chglimit.json" 2>/dev/null
 }
 
-cl_diag() {   # which control nodes this phone has - kept so a missing/odd node can be added later
-  { echo "# charging control nodes ($(date '+%F %T'))"
-    for _l in $(cl_nodes); do _p="${_l%%|*}"; [ -e "$_p" ] && echo "$_p = $(cl_rd "$_p") $( [ -w "$_p" ] && echo writable || echo read-only )"; done
-    for _p in "$BAT/charge_control_end_threshold" "$BAT/charge_control_start_threshold" "$BAT/status" "$BAT/capacity" "$BAT/temp"; do [ -e "$_p" ] && echo "$_p = $(cl_rd "$_p")"; done
-    echo "# oplus_chg battery dir"; ls "$OPLUS" 2>/dev/null | tr '\n' ' '; echo
-  } > "$CL_DIAG" 2>/dev/null
+cl_diag() {    # which control nodes this phone has + what was tried - send this file if the limit does not hold
+  {
+    echo "# charging-limit diagnostics v4.7.2  $(date '+%F %T')"
+    echo "# status=$(cl_rd "$BAT/status" "$OPLUS/status") capacity=$(cl_rd "$BAT/capacity") current_mA=$(cl_cur) temp=$(cl_rd "$BAT/temp") usb_online=${USB_ON:-?}"
+    echo "# limit on=${CHG_LIMIT_ON:-?} value=${CHG_LIMIT:-?} held=$CL_HELD unverified=$CL_UNV node=${CL_NODE:-none}"
+    echo "# control nodes this phone exposes (path = value, writable?, stop/enable values)"
+    for _l in $(cl_nodes); do
+      _p="${_l%%|*}"
+      [ -e "$_p" ] && echo "$_p = $(cl_rd "$_p") $( [ -w "$_p" ] && echo writable || echo read-only ) [${_l#*|}]"
+    done
+    for _p in "$BAT/charge_control_end_threshold" "$BAT/charge_control_start_threshold" "$BAT/charge_control_limit" "$BAT/charge_control_limit_max"; do
+      [ -e "$_p" ] && echo "$_p = $(cl_rd "$_p") $( [ -w "$_p" ] && echo writable || echo read-only )"
+    done
+    echo "# every charge-related file in the battery directories"
+    for _p in "$SYS_ROOT"/class/oplus_chg/*/* "$SYS_ROOT"/class/power_supply/battery/* "$SYS_ROOT"/class/power_supply/usb/* "$SYS_ROOT"/class/qcom-battery/*; do
+      [ -f "$_p" ] || continue
+      case "${_p##*/}" in
+        *charg*|*chg*|*suspend*|*limit*|*stop*|*cutoff*|*en_power*|*protect*)
+          echo "$_p = $(cl_rd "$_p") $( [ -w "$_p" ] && echo W || echo r )" ;;
+      esac
+    done
+    echo "# attempt log"
+    [ -r "$CL_LOG" ] && tail -n 40 "$CL_LOG"
+  } 2>/dev/null | head -n 220 > "$CL_DIAG.tmp" 2>/dev/null && mv -f "$CL_DIAG.tmp" "$CL_DIAG" 2>/dev/null
+  return 0
 }
 
-cl_enable_all() {   # write every known node back to "charging enabled"
-  for _l in $(cl_nodes); do _r="${_l##*|}"; _p="${_l%%|*}"; [ -w "$_p" ] && echo "$_r" > "$_p" 2>/dev/null; done
+cl_enable_all() {   # write the known nodes (and the node in use) back to "charging enabled"
+  for _l in $CL_NODE $(echo "$CL_LIST"); do
+    case "$_l" in *"|"*) ;; *) continue ;; esac
+    _r="${_l##*|}"; _p="${_l%%|*}"; [ -w "$_p" ] && echo "$_r" > "$_p" 2>/dev/null
+  done
   [ -w "$BAT/charge_control_end_threshold" ] && echo 100 > "$BAT/charge_control_end_threshold" 2>/dev/null
   return 0
 }
 
 cl_release() {   # hand charging back to the phone
   if [ "$CL_HELD" = "1" ] || [ -n "$CL_NODE" ]; then cl_enable_all; fi
-  CL_HELD=0; cl_save; cl_json
+  CL_HELD=0; CL_UNV=0; CL_PEND=0; cl_save; cl_json
 }
 
-cl_stop() {      # stop charging; 0 = verified
-  if [ -n "$CL_NODE" ]; then
+cl_nth() {       # print the Nth (0-based) writable control node line; 1 when there is none
+  _nn="$1"; _ni=0
+  for _nl in $(cl_nodes); do
+    [ -w "${_nl%%|*}" ] || continue
+    if [ "$_ni" -eq "$_nn" ]; then echo "$_nl"; return 0; fi
+    _ni=$((_ni + 1))
+  done
+  return 1
+}
+
+cl_try_next() {  # write the next untried node RIGHT AWAY (charging is cut within the same second); cl_watch proves it later
+  while :; do
+    _tl=$(cl_nth "$CL_TRY") || return 1
+    CL_TRY=$((CL_TRY + 1))
+    _tp="${_tl%%|*}"; _trest="${_tl#*|}"; _ts="${_trest%%|*}"
+    if cl_write "$_tp" "$_ts"; then
+      CL_NODE="$_tl"; CL_PEND="$NOW_TS"; CL_PEND_B4=$(cl_cur)
+      cl_log "wrote $_ts to $_tp - charging must stop within ${CL_VERIFY_S}s"
+      return 0
+    fi
+    cl_log "refused $_tp <- $_ts"
+  done
+}
+
+cl_stop() {      # 0 = a stop write is in place. Never blocks: the proof is collected by cl_watch over the next ticks
+  if [ -n "$CL_NODE" ]; then      # a node that already worked: just assert it again (instant)
     _p="${CL_NODE%%|*}"; _rest="${CL_NODE#*|}"; _s="${_rest%%|*}"
     cl_write "$_p" "$_s" && return 0
-    CL_NODE=""
+    cl_log "node stopped accepting writes: $_p"; CL_NODE=""; CL_UNV=0
   fi
-  [ $((NOW_TS - CL_FAIL_TS)) -ge 600 ] || return 1
-  for _l in $(cl_nodes); do
-    _p="${_l%%|*}"; _rest="${_l#*|}"; _s="${_rest%%|*}"; _r="${_rest#*|}"
-    [ -e "$_p" ] || continue
-    cl_write "$_p" "$_s" || continue
-    sleep 3
-    _st=$(cl_rd "$BAT/status" "$OPLUS/status")
-    if [ "$_st" != "Charging" ]; then CL_NODE="$_l"; CL_FAIL_TS=0; return 0; fi
-    cl_write "$_p" "$_r"          # no effect on charging: put it back and try the next one
-  done
-  CL_FAIL_TS=$NOW_TS; return 1
+  [ $((NOW_TS - CL_FAIL_TS)) -ge "$CL_RETRY_S" ] || return 1
+  CL_TRY=0; CL_SOFT=""; CL_UNV=0
+  if cl_try_next; then return 0; fi
+  cl_log "no control node accepted a write"
+  CL_FAIL_TS=$NOW_TS; cl_diag; return 1
+}
+
+cl_watch() {     # proof for a node written by cl_try_next: status left "Charging", or the charge current collapsed
+  [ "${CL_PEND:-0}" -gt 0 ] || return 0
+  _st=$(cl_rd "$BAT/status" "$OPLUS/status"); _nw=$(cl_cur)
+  if { [ -n "$_st" ] && [ "$_st" != "Charging" ]; } || { [ "${CL_PEND_B4:-0}" -gt 300 ] && [ $((_nw * 10)) -le $((CL_PEND_B4 * 3)) ]; }; then
+    cl_log "VERIFIED ${CL_NODE%%|*}"; CL_PEND=0; CL_UNV=0; CL_FAIL_TS=0; cl_save; return 0
+  fi
+  [ $((NOW_TS - CL_PEND)) -ge "$CL_VERIFY_S" ] || return 0
+  _p="${CL_NODE%%|*}"; _rest="${CL_NODE#*|}"; _r="${_rest#*|}"
+  cl_log "took the write but charging did not stop: $_p (status=$_st current=${_nw}mA)"
+  cl_write "$_p" "$_r"                          # put it back and try the next node
+  [ -z "$CL_SOFT" ] && CL_SOFT="$CL_NODE"
+  CL_NODE=""; CL_PEND=0
+  if cl_try_next; then cl_save; return 0; fi
+  if [ -n "$CL_SOFT" ]; then                  # nothing could be proven: keep holding the first node that took a write
+    _p="${CL_SOFT%%|*}"; _rest="${CL_SOFT#*|}"; _s="${_rest%%|*}"
+    cl_write "$_p" "$_s"
+    CL_NODE="$CL_SOFT"; CL_UNV=1; CL_FAIL_TS=0; cl_log "holding UNVERIFIED via $_p"
+  fi
+  cl_save
 }
 
 chglimit_tick() {
@@ -98,6 +192,7 @@ chglimit_tick() {
   CHG_LIMIT_ON="$_on"; CHG_LIMIT="${CHG_LIMIT:-80}"
   if [ "$_lim" -eq 0 ]; then
     if [ "$CL_HELD" = "1" ] || [ -n "$CL_NODE" ]; then cl_release; fi
+    CL_FAIL_TS=0; CL_UNV=0                  # switching it off and on again is a fresh start
     cl_json; return 0
   fi
   [ "$CAP" -ge 1 ] 2>/dev/null || return 0
@@ -113,8 +208,9 @@ chglimit_tick() {
   _res=$((_lim - 2))
   if [ "$CL_HELD" = "1" ]; then
     if [ "$CAP" -le "$_res" ] || [ "$_lim" -ge 100 ]; then
-      cl_enable_all; CL_HELD=0; cl_save; cl_json
+      cl_enable_all; CL_HELD=0; CL_UNV=0; CL_PEND=0; cl_save; cl_json
     else
+      cl_watch
       # something switched charging back on while we hold: stop it again (at most every 20 s)
       if [ "$STATUS" = "Charging" ] && [ $((NOW_TS - CL_REASSERT_TS)) -ge 20 ]; then CL_REASSERT_TS=$NOW_TS; cl_stop >/dev/null 2>&1; fi
       cl_json; return 0

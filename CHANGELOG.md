@@ -1,3 +1,7 @@
+## v4.7.3
+- **Charging Limit Fix:** Cuts charging within ~1 second of reaching the set limit and displays `NOT CHARGING` in the WebUI while holding.
+- **Freeze & Stability Fixes:** Runs heavy per-app stats collection only when the phone is quiet, prevents haptics from piling up, and adds a boot guard / safe mode.
+
 ## v4.7.1
 ### New: Charging limit
 - Set a limit from 60% to 100% in 1% steps under **Settings → Charging limit**.
