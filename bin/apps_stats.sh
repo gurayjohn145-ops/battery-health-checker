@@ -4,6 +4,10 @@
 #    the difference between two snapshots (only while unplugged) is added to an hourly log, which gives the
 #    24 H / DAY / WEEK / MONTH views. CHARGE = Android's own "since last charge" totals, available at once.
 #  * screen time: the system's own daily / weekly / monthly usage statistics (dumpsys usagestats).
+# v4.6: three sources, first one that works wins (apps.json "src"):
+#   bs  = dumpsys batterystats text   chk = dumpsys batterystats --checkin (pwi lines)
+#   est = fallback for ROMs that print no per-app power at all: every >=1 % of real battery drop is split over the apps by
+#         the foreground time they gained since the last split (screen-on drop), the rest goes to "idle" (screen-off drop)
 # Output: apps.json (DATA_DIR + webroot). If the ROM prints something unexpected, appdbg.txt keeps a sample.
 for _d in /data/adb/ksu/bin /data/adb/ap/bin /data/adb/magisk /system/bin /system/xbin /vendor/bin; do
   case ":$PATH:" in *":$_d:"*) ;; *) [ -d "$_d" ] && PATH="$PATH:$_d" ;; esac
@@ -47,10 +51,16 @@ awk '
     }
   }' "$T/bs.txt" > "$T/cur.tsv"
 
+SRC=bs
+if [ ! -s "$T/cur.tsv" ]; then   # fallback 1: checkin format, lines like  9,<uid>,l,pwi,uid,<mAh>,...
+  dumpsys batterystats --checkin > "$T/chk.txt" 2>/dev/null
+  awk -F, '$4 == "pwi" && $5 == "uid" && $6 + 0 > 0 { printf "%s\t%.3f\n", $2, $6 }' "$T/chk.txt" > "$T/cur.tsv"
+  [ -s "$T/cur.tsv" ] && SRC=chk
+fi
 OKB=1
 if [ ! -s "$T/cur.tsv" ]; then
-  OKB=0
-  { echo "# batterystats sample $(date)"; grep -n -i -m 6 "estimated power\|Uid u0a\|Uid 1000" "$T/bs.txt"; head -n 12 "$T/bs.txt"; } > "$DATA_DIR/appdbg.txt" 2>/dev/null
+  OKB=0; SRC=est; HLOG="$DATA_DIR/apps_e.log"
+  { echo "# batterystats sample $(date)"; grep -n -i -m 6 "estimated power\|Uid u0a\|Uid 1000" "$T/bs.txt"; head -n 12 "$T/bs.txt"; echo "# checkin pwi sample"; grep -m 5 "pwi" "$T/chk.txt"; } > "$DATA_DIR/appdbg.txt" 2>/dev/null
 else
   rm -f "$DATA_DIR/appdbg.txt"
   # delta against the previous snapshot, only while unplugged (use while charging is not "drain")
@@ -109,15 +119,54 @@ awk '
 if [ -s "$T/use.tsv" ]; then mv -f "$T/use.tsv" "$USE"
 else { echo "# usagestats sample $(date)"; grep -n -m 6 "In-memory\|totalTime" "$T/us.txt"; } >> "$DATA_DIR/appdbg.txt" 2>/dev/null; fi
 
+# ---- 3b. fallback split (only when the ROM printed no per-app power) -----------------------------------------
+# Real battery drop (drain.log, whole %) is shared out by foreground time. Nothing is booked while charging, and the
+# baseline only moves after a >= 1 % drop, so slow drain is never lost to rounding.
+if [ "$OKB" = 0 ]; then
+  EPREV="$DATA_DIR/apps_uprev.tsv"; ETS="$DATA_DIR/apps_ets"
+  awk '$1 == "day" { print $2 "\t" $3 }' "$USE" > "$T/ucur.tsv" 2>/dev/null
+  _ets=0; [ -r "$ETS" ] && read -r _ets < "$ETS" 2>/dev/null
+  case "$_ets" in ''|*[!0-9]*) _ets=0 ;; esac
+  if [ ! -s "$T/ucur.tsv" ]; then
+    OKB=0
+  elif [ "$PLUGGED" = "1" ] || [ ! -s "$EPREV" ] || [ "$_ets" -le 0 ]; then
+    cp -f "$T/ucur.tsv" "$EPREV"; echo "$NOW" > "$ETS"; OKB=2
+  else
+    OKB=2
+    _dr=$(tail -n 600 "$DATA_DIR/drain.log" 2>/dev/null | awk -v s="$_ets" '{ ts = $1; cap = $2; scr = $5; chg = $6
+      if (pts > 0 && ts > s && pchg == 0 && chg == 0 && ts - pts <= 21600) { d = pcap - cap; if (d < 0) d = 0; if (pscr == 1) on += d; else off += d }
+      pts = ts; pcap = cap; pscr = scr; pchg = chg } END { printf "%d %d", on, off }')
+    _onp=${_dr% *}; _offp=${_dr#* }
+    case "$_onp$_offp" in ''|*[!0-9]*) _onp=0; _offp=0 ;; esac
+    if [ $((_onp + _offp)) -ge 1 ]; then
+      HR=$((NOW - NOW % 3600))
+      awk -F'\t' -v hr="$HR" -v on="$_onp" -v off="$_offp" 'NR == FNR { p[$1] = $2; next }
+        { d = (($1 in p) && $2 >= p[$1]) ? $2 - p[$1] : $2; if (d >= 1) { dd[$1] = d; S += d } }
+        END { if (S > 0 && on > 0) { for (k in dd) printf "%d %s %.3f\n", hr, k, on * dd[k] / S; if (off > 0) printf "%d idle %.3f\n", hr, off }
+              else if (on + off > 0) printf "%d idle %.3f\n", hr, on + off }' "$EPREV" "$T/ucur.tsv" > "$T/new.log"
+      cat "$HLOG" "$T/new.log" 2>/dev/null | awk -v c=$((NOW - 3024000)) '$1 >= c { k = $1 " " $2; s[k] += $3 } END { for (k in s) printf "%s %.3f\n", k, s[k] }' > "$T/h.log" && mv -f "$T/h.log" "$HLOG"
+      cp -f "$T/ucur.tsv" "$EPREV"; echo "$NOW" > "$ETS"
+    fi
+  fi
+fi
+
 # ---- 4. aggregate -> apps.json ------------------------------------------------------------------------------
 SEC_MID=$(date +%H" "%M" "%S | awk '{ printf "%d", $1*3600 + $2*60 + $3 }')
+CHGH=0; [ -r "$DATA_DIR/drain_state.env" ] && CHGH=$(sed -n 's/^DS_START_TS=//p' "$DATA_DIR/drain_state.env" 2>/dev/null | head -n 1)
+case "$CHGH" in ''|*[!0-9]*) CHGH=0 ;; esac
+CHGH=$((CHGH - CHGH % 3600))
 FIRST=0; [ -s "$HLOG" ] && FIRST=$(awk 'NR==1 || $1 < m { m = $1 } END { print m + 0 }' "$HLOG")
 
 # rows: range key mah   (chg = Android's own snapshot, the others from the hourly log)
 {
-  [ -s "$PREV" ] && awk -F'\t' '{ print "chg", $1, $2 }' "$PREV"
+  if [ "$SRC" = "est" ]; then
+    [ -s "$HLOG" ] && awk -v c="$CHGH" '$1 >= c { s[$2] += $3 } END { for (k in s) print "chg", k, s[k] }' "$HLOG"
+  else
+    [ -s "$PREV" ] && awk -F'\t' '{ print "chg", $1, $2 }' "$PREV"
+  fi
   [ -s "$HLOG" ] && awk -v now="$NOW" -v mid="$SEC_MID" '
     { h = $1; k = $2; m = $3
+      if (h >= now - 90000) print "H" h, k, m
       if (h >= now - 86400)   a24[k] += m
       if (h > now - mid - 3600) ad[k] += m
       if (h >= now - 604800)  aw[k] += m
@@ -130,7 +179,7 @@ JSON=$({
   awk '{ print "M", $1, $2, $3 }' "$MAP"
   sort -k1,1 -k3,3nr "$USE" | awk '{ print "U", $1, $2, $3 }'
   awk '{ print "R", $1, $2, $3 }' "$T/rows.txt"
-} | awk -v now="$NOW" -v first="$FIRST" -v okb="$OKB" '
+} | awk -v now="$NOW" -v first="$FIRST" -v okb="$OKB" -v src="$SRC" '
   function uidof(k,   a) {
     if (k ~ /^[0-9]+$/) return k + 0
     if (match(k, /^u[0-9]+a[0-9]+$/)) { split(substr(k, 2), a, "a"); return a[1] * 100000 + 10000 + a[2] }
@@ -138,13 +187,16 @@ JSON=$({
   }
   $1 == "M" { if (!($2 in pk)) { pk[$2] = $3; sy[$2] = $4 } psys[$3] = $4; next }
   $1 == "U" { if ($4 >= 30 && ucnt[$2] < 15) { urows[$2] = urows[$2] sprintf("%s{\"p\":\"%s\",\"t\":%d,\"s\":%d}", (ucnt[$2] ? "," : ""), $3, $4, psys[$3] + 0); ucnt[$2]++ } next }
-  $1 == "R" { r = $2; k = $3; m = $4 + 0; tot[r] += m
-    if (n[r] < 15) { u = uidof(k); p = (u in pk) ? pk[u] : ""; sflag = (u in sy) ? sy[u] + 0 : 0; if (u >= 0 && u < 10000) sflag = 1
+  $1 == "R" { r = $2; k = $3; m = $4 + 0; tot[r] += m; if (r ~ /^H/) hrs[r] = 1
+    if (n[r] < ((r ~ /^H/) ? 4 : 15)) { u = uidof(k); p = (u in pk) ? pk[u] : ""; sflag = (u in sy) ? sy[u] + 0 : 0; if (u >= 0 && u < 10000) sflag = 1
+      if (u < 0 && (k in psys)) { p = k; sflag = psys[k] + 0 }
       rows[r] = rows[r] sprintf("%s{\"k\":\"%s\",\"u\":%d,\"p\":\"%s\",\"s\":%d,\"m\":%.2f}", (n[r] ? "," : ""), k, u, p, sflag, m); n[r]++ } }
   END {
-    printf "{\"ts\":%d,\"ok\":%d,\"first\":%d,\"r\":{", now, okb, first
+    printf "{\"ts\":%d,\"ok\":%d,\"src\":\"%s\",\"first\":%d,\"r\":{", now, (okb ? 1 : 0), src, first
     split("chg h24 day week month", R, " ")
     for (i = 1; i <= 5; i++) { r = R[i]; printf "%s\"%s\":{\"tot\":%.2f,\"rows\":[%s]}", (i > 1 ? "," : ""), r, tot[r] + 0, rows[r] }
+    printf "},\"hr\":{"; hc = 0
+    for (r in hrs) printf "%s\"%s\":{\"tot\":%.2f,\"rows\":[%s]}", (hc++ ? "," : ""), substr(r, 2), tot[r] + 0, rows[r]
     printf "},\"use\":{"
     split("day week month", U, " ")
     for (i = 1; i <= 3; i++) printf "%s\"%s\":[%s]", (i > 1 ? "," : ""), U[i], urows[U[i]]

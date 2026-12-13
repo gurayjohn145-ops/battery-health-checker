@@ -12,13 +12,16 @@ export PATH
 
 VIB_M=""
 # the method that worked is remembered here, so later runs / chargers skip the (slow) probing
-VM_FILE="${DATA_DIR:-/data/adb/oplus_batt_pro}/vib_method3"   # v3: re-probe once after dropping the forced full-amplitude method
+VM_FILE="${DATA_DIR:-/data/adb/oplus_batt_pro}/vib_method4"   # v4: maximum amplitude is tried first again (falls back to the ROM default strength)
+LAT_FILE="${DATA_DIR:-/data/adb/oplus_batt_pro}/vib_lat"       # measured cost of one pulse call (ms), used to fire pulses slightly early
 
-# $1 = method 1..6, $2 = milliseconds -> 0 when the interface accepted the pulse
-# No amplitude is forced: the phone's own default strength is used, so it stays as strong as the system makes it.
+# $1 = method 1..6 (a trailing "a" = maximum amplitude 255), $2 = milliseconds -> 0 when the interface accepted the pulse
+# Method 1a asks for the strongest pulse the motor supports; ROMs that reject the amplitude option fall through to the same
+# call without it (the phone's own default strength), so a pulse is never lost.
 vib_try() {
-  _o=""
-  case "$1" in
+  _o=""; _mm="${1%a}"
+  case "$_mm$([ "$1" != "$_mm" ] && echo a)" in
+    1a) _o=$(cmd vibrator_manager synced -f oneshot -a "$2" 255 2>&1) ;;  # Android 13+, full amplitude
     1) _o=$(cmd vibrator_manager synced -f oneshot "$2" 2>&1) ;;      # Android 13+
     2) _o=$(cmd vibrator_manager vibrate "$2" -f 2>&1) ;;             # Android 12
     3) _o=$(cmd vibrator_manager vibrate -f "$2" 2>&1) ;;
@@ -46,11 +49,15 @@ buzz() {
   [ "$1" -lt 12 ] && set -- 12             # a linear motor needs ~12 ms to be felt at all; no stretching, no forced amplitude
   if [ -z "$VIB_M" ] && [ -r "$VM_FILE" ]; then
     read -r VIB_M < "$VM_FILE" 2>/dev/null
-    case "$VIB_M" in 1|2|3|4|5|6) ;; *) VIB_M="" ;; esac
+    case "$VIB_M" in 1a|1|2|3|4|5|6) ;; *) VIB_M="" ;; esac
   fi
   if [ -z "$VIB_M" ]; then
-    for _m in 1 2 3 4 5 6; do
-      if vib_try "$_m" "$1"; then VIB_M=$_m; echo "$_m" > "$VM_FILE" 2>/dev/null; return 0; fi
+    for _m in 1a 1 2 3 4 5 6; do
+      now_ms; _t1=$NOW
+      if vib_try "$_m" "$1"; then
+        now_ms; echo $(( NOW - _t1 )) > "$LAT_FILE" 2>/dev/null
+        VIB_M=$_m; echo "$_m" > "$VM_FILE" 2>/dev/null; return 0
+      fi
     done
     VIB_M=0
     return 1
@@ -68,10 +75,16 @@ now_ms() { read -r _u _x < /proc/uptime 2>/dev/null; _u="${_u%.*}${_u#*.}"; NOW=
 # WebUI run-process: play "at_ms:pulse_ms at_ms:pulse_ms ..." timed against the uptime clock, so the
 # pulses stay glued to the on-screen scan (no cumulative drift from sleep/fork overhead).
 play_plan() {
+  # fire each pulse a little early: the pulse call itself takes time (HAP_LEAD_MS in config.env overrides the measured value)
+  _lead=""; [ -r "$LAT_FILE" ] && read -r _lead < "$LAT_FILE" 2>/dev/null
+  case "$_lead" in ''|*[!0-9]*) _lead=0 ;; esac
+  _lead=$(( _lead * 6 / 10 )); [ "$_lead" -gt 120 ] && _lead=120
+  [ -r "${DATA_DIR:-/data/adb/oplus_batt_pro}/config.env" ] && . "${DATA_DIR:-/data/adb/oplus_batt_pro}/config.env" 2>/dev/null
+  case "$HAP_LEAD_MS" in ''|*[!0-9]*) ;; *) _lead=$HAP_LEAD_MS ;; esac
   now_ms; _t0=$NOW
   for _e in $1; do
     _at=${_e%%:*}; _du=${_e##*:}
-    now_ms; _w=$(( _at - ( NOW - _t0 ) ))
+    now_ms; _w=$(( _at - _lead - ( NOW - _t0 ) ))
     [ "$_w" -gt 12 ] && sleep_ms "$_w"
     buzz "$_du"
   done
@@ -82,7 +95,7 @@ case "$0" in
   *haptic.sh)
     # WebUI charge animation: "probe" = one tiny pulse, re-detects the interface and prints OK method=N / NO_VIBRATOR
     if [ "$1" = "probe" ]; then
-      VIBRATE=1; VIB_M=""; rm -f "$VM_FILE" 2>/dev/null
+      VIBRATE=1; VIB_M=""; rm -f "$VM_FILE" "$LAT_FILE" 2>/dev/null
       buzz 14
       if [ -z "$VIB_M" ] || [ "$VIB_M" = "0" ]; then echo "NO_VIBRATOR"; else echo "OK method=$VIB_M"; fi
       exit 0

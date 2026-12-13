@@ -94,6 +94,13 @@ HIST_MAX=60
 # drain_stats.sh turns those into drain.json for the WebUI. DRAINLOG=0 in config.env switches all of it off.
 DRAIN_FILE="$DATA_DIR/drain.log"; DSTATE="$DATA_DIR/drain_state.env"; DHIST="$DATA_DIR/drain_hist.jsonl"
 DR_LAST=0; DR_CNT=0; SCR_MODE=""
+# charging limit (v4.7): functions only, nothing runs while CHG_LIMIT_ON is 0
+CL_OK=0
+if [ -f "$SELF_DIR/chglimit_lib.sh" ]; then
+  . "$SELF_DIR/chglimit_lib.sh" 2>/dev/null && CL_OK=1
+  [ "$CL_OK" = "1" ] && { cl_diag; trap 'cl_release; exit 0' TERM INT; }
+fi
+HOURS_FILE="$DATA_DIR/hours.log"; HR_PTS=0; HR_PSCR=0; HR_PCAP=0; HR_PPL=0
 DS_ACTIVE=0; DS_START_TS=0; DS_START_CAP=0; DS_LAST_TS=0; DS_LAST_CAP=0; DS_LAST_SCR=0
 DS_ON_S=0; DS_OFF_S=0; DS_ON_P=0; DS_OFF_P=0; DS_MA_SUM=0; DS_T_SUM=0; DS_N=0
 [ -r "$DSTATE" ] && . "$DSTATE" 2>/dev/null
@@ -111,6 +118,24 @@ screen_on() {   # 1 = screen lit. Backlight node first (a single read); dumpsys 
     _b=""; read -r _b < "$SCR_MODE" 2>/dev/null
     case "$_b" in ''|0|*[!0-9]*) echo 0 ;; *) echo 1 ;; esac
   fi
+}
+
+# hours.log  (v4.6): one line per clock hour, kept 32 days:  hour_start  screen_on_s  screen_off_s  last_cap  charged(0/1)  drop_pct
+# Feeds the BATTERY MONITOR card and the SCREEN ON / OFF duration tiles. The interval between two ticks is split over the
+# hours it covers and belongs to the screen state it started in (same rule as the discharge sessions).
+hours_tick() {   # $1 = screen (0/1)  $2 = plugged (0/1)
+  if [ "$HR_PTS" -gt 0 ] && [ $((NOW_TS - HR_PTS)) -le 21600 ] && [ "$NOW_TS" -gt "$HR_PTS" ]; then
+    [ -f "$HOURS_FILE" ] || : > "$HOURS_FILE"
+    awk -v a="$HR_PTS" -v b="$NOW_TS" -v scr="$HR_PSCR" -v cap="$CAP" -v pcap="$HR_PCAP" -v pl="$2" -v ppl="$HR_PPL" -v keep=$((NOW_TS - 2764800)) '
+      { seen[$1] = 1; on[$1] = $2; off[$1] = $3; c[$1] = $4; ch[$1] = $5; dr[$1] = $6 }
+      END {
+        t = a
+        while (t < b) { h = t - t % 3600; e = h + 3600; if (e > b) e = b; d = e - t; seen[h] = 1; if (scr == 1) on[h] += d; else off[h] += d; if (c[h] + 0 == 0) c[h] = pcap; t = e }
+        hb = b - b % 3600; seen[hb] = 1; c[hb] = cap; if (pl == 1) ch[hb] = 1
+        if (pl == 0 && ppl == 0 && pcap > cap) dr[hb] += pcap - cap
+        for (h in seen) if (h >= keep) printf "%d %d %d %d %d %d\n", h, on[h] + 0, off[h] + 0, c[h] + 0, ch[h] + 0, dr[h] + 0 }' "$HOURS_FILE" 2>/dev/null | sort -n > "$HOURS_FILE.tmp" && mv -f "$HOURS_FILE.tmp" "$HOURS_FILE"
+  fi
+  HR_PTS=$NOW_TS; HR_PSCR=$1; HR_PCAP=$CAP; HR_PPL=$2
 }
 
 drain_save() {
@@ -150,7 +175,7 @@ drain_start() {
 
 drain_tick() {
   if [ -f "$DATA_DIR/drain.reset" ]; then      # CLEAR DRAIN LOG in the WebUI
-    rm -f "$DATA_DIR/drain.reset" "$DRAIN_FILE" "$DSTATE" "$DHIST" "$DATA_DIR/drain.json" \
+    rm -f "$DATA_DIR/drain.reset" "$DRAIN_FILE" "$DSTATE" "$DHIST" "$HOURS_FILE" "$DATA_DIR/drain.json" \
           "${WEB_DIR:-/data/adb/modules/coloros_wm_dpi/webroot}/drain.json" 2>/dev/null
     DS_ACTIVE=0; DR_LAST=0
   fi
@@ -165,6 +190,7 @@ drain_tick() {
   _a=${_ma#-}; _a=${_a%%.*}; [ "${_a:-0}" -gt 50000 ] 2>/dev/null && _a=$((_a / 1000))
   _t=${_tp#-}; _t=${_t%%.*}; [ "${_t:-0}" -lt 100 ] 2>/dev/null && _t=$((_t * 10))
   echo "$NOW_TS $CAP ${_ma:-0} ${_tp:-0} $_scr $_pl" >> "$DRAIN_FILE"
+  hours_tick "$_scr" "$_pl"
   DR_CNT=$((DR_CNT + 1))
   if [ $((DR_CNT % 60)) -eq 0 ]; then tail -n 2900 "$DRAIN_FILE" > "$DRAIN_FILE.tmp" && mv "$DRAIN_FILE.tmp" "$DRAIN_FILE"; fi
 
@@ -202,7 +228,7 @@ if [ -r "$SESS_FILE" ]; then
 fi
 
 while true; do
-  DUAL_MODE="auto"; DRAINLOG=1
+  DUAL_MODE="auto"; DRAINLOG=1; CHG_LIMIT_ON=0; CHG_LIMIT=80
   [ -r "$DATA_DIR/config.env" ] && . "$DATA_DIR/config.env" 2>/dev/null
   case "$DUAL_MODE" in auto|on|off) ;; *) DUAL_MODE="auto" ;; esac
   STATUS=$(read_str "$BAT/status" "$OPLUS/status")
@@ -226,6 +252,7 @@ while true; do
     [ -z "$CAP" ] && CAP="0"
   fi
   NOW_TS=$(date +%s)
+  [ "$CL_OK" = "1" ] && chglimit_tick
   drain_tick
   apps_tick
 

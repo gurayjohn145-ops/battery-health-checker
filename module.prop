@@ -1,8 +1,8 @@
 id=coloros_wm_dpi
 name=BATTERY HEALTH CHECKER
-version=v4.6.0
-versionCode=460
+version=v4.7.1
+versionCode=471
 author=Joe
-description=v4.6.0: Battery Monitor hourly dot chart, Doto screen-on/off durations, ColorOS batterystats fallback estimate, smoother 90Hz charge animation, and restored max haptics.
+description=v4.7.1: Battery Monitor card, screen on/off durations, per-app battery fallback, system sounds, max haptics, charging limit that holds
 banner=banner.png
 updateJson=https://raw.githubusercontent.com/gurayjohn145-ops/battery-health-checker/main/update.json

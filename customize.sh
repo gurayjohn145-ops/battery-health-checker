@@ -1,6 +1,6 @@
 #!/system/bin/sh
 ui_print ""
-ui_print "● BATTERY HEALTH CHECKER // v4.5.4"
+ui_print "● BATTERY HEALTH CHECKER // v4.7.1"
 ui_print "  VIBE-NOTHING-UI • BY JOE"
 ui_print "· · · · · · · · · · · · · · · · ·"
 
@@ -19,6 +19,8 @@ chmod 0755 "$DATA_DIR/bin/"*.sh 2>/dev/null
 
 ui_print "▸ Installing KernelSU WebUI bridge fix..."
 chmod 0755 "$DATA_DIR/bin/"*.sh 2>/dev/null
+ui_print "▸ Copying system UI sounds..."
+sh "$MODPATH/bin/sys_sound.sh" "$MODPATH/webroot" >/dev/null 2>&1
 ui_print "▸ Starting 1s Wh integrator daemon..."
 sh "$DATA_DIR/bin/start_daemon.sh" >/dev/null 2>&1
 ui_print "▸ Priming OPlus BMS telemetry cache..."

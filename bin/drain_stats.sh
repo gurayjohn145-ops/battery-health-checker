@@ -51,7 +51,28 @@ HEAD=$(awk -v act="$DS_ACTIVE" -v st="$DS_START_TS" -v sc="$DS_START_CAP" -v lt=
   ma = (n > 0) ? mas / n : 0; tp = (n > 0) ? ts_ / n / 10.0 : 0
   printf "\"active\":%d,\"since\":%d,\"from\":%d,\"cap\":%d,\"rate\":%.2f,\"on_rate\":%.2f,\"off_rate\":%.2f,\"ma\":%d,\"temp\":%.1f", act, st, sc, lc, rate, onr, offr, ma, tp }')
 
-OUT="{\"ts\":$NOW,$HEAD,\"hours\":[$HOURS],\"sessions\":[$SESS]}"
+# ---- v4.6: screen on / off DURATIONS + hourly / daily data for the BATTERY MONITOR card (from hours.log) ----
+HRS_F="$DATA_DIR/hours.log"
+SEC_MID=$(date +%H" "%M" "%S | awk '{ printf "%d", $1*3600 + $2*60 + $3 }')
+MID0=$((NOW - SEC_MID))
+S24=$(tail -n 1500 "$LOG" | awk -v now="$NOW" '{ ts = $1; scr = $5
+    if (pts > 0 && ts >= now - 86400 && ts <= now + 60 && ts - pts > 0 && ts - pts <= 21600) { if (pscr == 1) on += ts - pts; else off += ts - pts }
+    pts = ts; pscr = scr } END { printf "%d %d", on + 0, off + 0 }')
+EXTRA="{}"
+if [ -s "$HRS_F" ]; then
+  EXTRA=$(awk -v now="$NOW" -v mid="$MID0" -v s24="$S24" 'BEGIN { split(s24, q, " ") }
+    { h = $1; on = $2; off = $3
+      if (h >= mid) { ton += on; toff += off; hh = hh sprintf("%s{\"h\":%d,\"p\":%d,\"c\":%d,\"on\":%d,\"off\":%d}", (nh++ ? "," : ""), h, $4, $5, on, off) }
+      i = (h >= mid) ? 0 : int((mid - h + 86399) / 86400)
+      if (i <= 6) { du[i] += $6; don[i] += on; doff[i] += off; dch[i] = (dch[i] || $5); dcap[i] = $4 }
+      if (i <= 6) { won += on; woff += off } }
+    END { for (i = 6; i >= 0; i--) dd = dd sprintf("%s{\"d\":%d,\"u\":%d,\"on\":%d,\"off\":%d}", (i < 6 ? "," : ""), mid - i * 86400, du[i] + 0, don[i] + 0, doff[i] + 0)
+      printf "{\"day\":{\"on\":%d,\"off\":%d},\"h24\":{\"on\":%d,\"off\":%d},\"wk\":{\"on\":%d,\"off\":%d},\"hrs\":[%s],\"days\":[%s]}", ton + 0, toff + 0, q[1] + 0, q[2] + 0, won + 0, woff + 0, hh, dd }' "$HRS_F")
+fi
+LC=$(tail -n 3000 "$LOG" | awk '$6 == 1 { t = $1; c = $2 } END { printf "[%d,%d]", t + 0, c + 0 }')
+case "$EXTRA" in "{"*"}") ;; *) EXTRA="{}" ;; esac
+
+OUT="{\"ts\":$NOW,$HEAD,\"hours\":[$HOURS],\"sessions\":[$SESS],\"lc\":$LC,\"mon\":$EXTRA}"
 printf '%s\n' "$OUT" > "$DATA_DIR/drain.json.tmp" 2>/dev/null && mv -f "$DATA_DIR/drain.json.tmp" "$DATA_DIR/drain.json" 2>/dev/null
 if [ -d "$WEB_DIR" ]; then
   printf '%s\n' "$OUT" > "$WEB_DIR/drain.json.tmp" 2>/dev/null && mv -f "$WEB_DIR/drain.json.tmp" "$WEB_DIR/drain.json" 2>/dev/null

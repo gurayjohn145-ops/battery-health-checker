@@ -1,3 +1,13 @@
+## v4.7.1
+### New: Charging limit
+- Set a limit from 60% to 100% in 1% steps under **Settings → Charging limit**.
+- At or above the limit while plugged in, charging is stopped through the first charge-control node your device accepts. The module checks that the battery status really leaves "Charging".
+- Charging resumes at limit − 2%, so it stays between the two instead of flapping.
+- **Early-stop fix:** if the ROM stops charging below your limit (for example stuck at 80% with a 90% limit), charging is switched back on. This is never forced at 42 °C or hotter.
+- Charging is always handed back when the feature is turned off, when the daemon stops, on uninstall, and when the battery drops below the resume level.
+- The charge-control files your device has are listed in `/data/adb/oplus_batt_pro/chglimit.txt`.
+- Not yet tested on real hardware. If the limit doesn't hold, open an issue and attach `chglimit.txt`.
+
 ## v4.6.0
 - Battery Monitor (DRAIN tab): Today / Last 7 days card with last-charge level, Nothing dot-style hourly chart, tap-to-inspect hour %, and dynamic per-app list.
 - Screen On / Screen Off & Apps: Actual durations (3H 00M, 0H 30M) in Doto dot-matrix and dot-bar app rows with % plus time.

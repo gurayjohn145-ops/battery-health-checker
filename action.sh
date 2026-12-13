@@ -16,7 +16,7 @@ elif ! command -v awk >/dev/null 2>&1; then
 fi
 MODDIR=$(cd "$(dirname "$0")" && pwd)
 DATA_DIR="/data/adb/oplus_batt_pro"
-VER="v4.5.0"
+VER="v4.7.1"
 
 mkdir -p "$DATA_DIR/bin" 2>/dev/null
 if [ -f "$MODDIR/bin/get_stats.sh" ]; then

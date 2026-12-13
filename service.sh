@@ -18,5 +18,6 @@ if [ -s "$DATA_DIR/vol_saved" ]; then
   rm -f "$DATA_DIR/vol_saved"
 fi
 rm -f "$DATA_DIR/bin/volume.sh"
+[ -s "$MODDIR/webroot/snd/tick.ogg" ] || sh "$MODDIR/bin/sys_sound.sh" "$MODDIR/webroot" >/dev/null 2>&1
 sh "$DATA_DIR/bin/start_daemon.sh" >/dev/null 2>&1
 sh "$DATA_DIR/bin/get_stats.sh" >/dev/null 2>&1 || log -t OPlusBMS "Initial telemetry read failed; WebUI will show diagnostics"

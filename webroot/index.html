@@ -977,7 +977,7 @@
   <section class="card" id="sec-chganim">
     <div class="card-header">
       <span class="kicker">CHARGE ANIMATION</span>
-      <span class="ca-tags"><span class="tag-pill" id="ca-fps">-- HZ</span><span class="tag-pill" id="ca-hs">VISUAL</span></span>
+      <span class="ca-tags"><span class="tag-pill" id="ca-fps">-- FPS</span><span class="tag-pill" id="ca-hs">VISUAL</span></span>
     </div>
     <canvas class="ca-cv" id="ca-cv"></canvas>
     <div class="hist-meta" style="margin:8px 0 10px;font-family:var(--font-mono)"><span id="ca-bc">BEAT 000</span> &bull; live ripples while charging &bull; 1 pulse + 1 tick per second</div>
@@ -1016,11 +1016,32 @@
     </div>
   </section>
 
+  <!-- BATTERY MONITOR : tap the header to open the hourly / 7-day detail -->
+  <section class="card hidden" id="sec-mon">
+    <div class="card-header" id="mon-head" role="button" tabindex="0" aria-expanded="false" onclick="toggleMon()" style="cursor:pointer;">
+      <span class="kicker">BATTERY MONITOR</span>
+      <span class="tag-pill" id="mon-pill">OPEN</span>
+    </div>
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
+      <span id="mon-lc" style="font-family:var(--font-dot);font-size:38px;font-weight:700;line-height:1;">--</span>
+      <span class="kicker" id="mon-lc-t">% LAST CHARGED</span>
+    </div>
+    <div id="mon-body" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="theme-switch" role="group" aria-label="Monitor range" style="align-self:stretch;">
+        <button class="theme-btn" id="mon-r-day" onclick="setMonRange('day')">TODAY</button>
+        <button class="theme-btn" id="mon-r-wk" onclick="setMonRange('wk')">LAST 7 DAYS</button>
+      </div>
+      <div class="hist-meta" id="mon-sel" style="margin-top:-2px;">TAP AN HOUR</div>
+      <svg id="mon-chart" viewBox="0 0 340 150" width="100%" role="img" aria-label="Battery level per hour, or drain per day" style="touch-action:manipulation;cursor:pointer;"></svg>
+      <div class="hist-meta" id="mon-leg" style="display:flex;gap:14px;flex-wrap:wrap;"></div>
+    </div>
+  </section>
+
   <section class="grid-2 hidden" id="sec-drain-tiles">
     <div class="sensor-card"><div class="sensor-top"><span class="kicker">SCREEN OFF</span></div>
-      <div class="sensor-val" id="dr-off">-- %/H</div></div>
+      <div class="sensor-val" id="dr-off">--</div><div class="hist-meta" id="dr-off-s">TODAY</div></div>
     <div class="sensor-card"><div class="sensor-top"><span class="kicker">SCREEN ON</span></div>
-      <div class="sensor-val" id="dr-on" style="color:var(--signal-red)">-- %/H</div></div>
+      <div class="sensor-val" id="dr-on" style="color:var(--signal-red)">--</div><div class="hist-meta" id="dr-on-s">TODAY</div></div>
     <div class="sensor-card"><div class="sensor-top"><span class="kicker">AVG CURRENT</span></div>
       <div class="sensor-val" id="dr-ma">-- mA</div></div>
     <div class="sensor-card"><div class="sensor-top"><span class="kicker">AVG TEMP</span></div>
@@ -1088,6 +1109,18 @@
         <button class="set-go" onclick="applyDesign()">SET</button>
       </div>
     </div>
+    <div class="set-row" style="flex-wrap:wrap;">
+      <div class="set-label" style="flex:1 1 150px;min-width:0;">Charging limit
+        <small id="set-lim-note">OFF • the phone's own limit applies</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Charging limit">
+        <button class="theme-btn" id="lim-on"  onclick="setLimitOn(1)">ON</button>
+        <button class="theme-btn" id="lim-off" onclick="setLimitOn(0)">OFF</button>
+      </div>
+      <div style="flex-basis:100%;display:flex;align-items:center;gap:12px;margin-top:10px;">
+        <input id="lim-range" type="range" min="60" max="100" step="1" value="80" aria-label="Charging limit percent" style="flex:1;accent-color:var(--signal-red);height:28px;">
+        <span class="set-val" id="lim-val">80 %</span>
+      </div>
+    </div>
     <div class="set-row">
       <div class="set-label">Run-process haptics
         <small id="set-vib-note">Vibrates while Action scans</small></div>
@@ -1129,7 +1162,7 @@
 
   <footer class="editorial-foot">
     <div class="editorial-quote">Precision telemetry, stripped to pure signal.</div>
-    <div class="editorial-spec">VIBE-NOTHING-UI v4.5 • BY JOE • #D71921</div>
+    <div class="editorial-spec">VIBE-NOTHING-UI v4.7 • BY JOE • #D71921</div>
   </footer>
 </div>
 
@@ -1138,7 +1171,7 @@
   <div class="run-card">
     <div class="run-head">
       <div>
-        <div class="run-title"><span class="signal-dot pulse"></span><span>PWR·DIAG // v4.5</span></div>
+        <div class="run-title"><span class="signal-dot pulse"></span><span>PWR·DIAG // v4.7</span></div>
         <div class="run-sub" id="run-sub">NOTHING • DOT-MATRIX SCAN</div>
       </div>
       <button class="btn btn-outline run-skip" id="run-skip">SKIP</button>
@@ -1457,7 +1490,7 @@
       document.getElementById(id).classList.toggle("hidden", main));
     // session logs live on WH LOGS, the discharge log on DRAIN
     document.getElementById("sec-logs").classList.toggle("hidden", tab !== "logs");
-    ["sec-drain", "sec-drain-tiles", "sec-drain-apps", "sec-drain-list"].forEach(id =>
+    ["sec-drain", "sec-mon", "sec-drain-tiles", "sec-drain-apps", "sec-drain-list"].forEach(id =>
       document.getElementById(id).classList.toggle("hidden", tab !== "drain"));
     if (latestData) {
       const isCharging = latestData.status === "Charging" || Number(latestData.is_charging_session) === 1;
@@ -1490,7 +1523,6 @@
     setTxt("dr-since", Number(j.active) === 1
       ? "SINCE UNPLUG " + hm(j.since) + " \u2022 " + j.from + " \u2192 " + j.cap + " %"
       : "CHARGING \u2022 the next discharge starts at unplug");
-    setTxt("dr-off", f1(j.off_rate, "%/H")); setTxt("dr-on", f1(j.on_rate, "%/H"));
     setTxt("dr-ma", Number(j.ma) > 0 ? Math.round(j.ma) + " mA" : "-- mA");
     setTxt("dr-temp", Number(j.temp) > 0 ? Number(j.temp).toFixed(1) + " \u00B0C" : "-- \u00B0C");
     // 24 h dot chart: 1 dot = 1 % (clipped at 10), red = screen mostly on, white = mostly off, grey bar = plugged in
@@ -1517,6 +1549,7 @@
           { fill: "var(--fg-muted)" }, i === 23 ? "NOW" : String(hh).padStart(2, "0"));
       });
     }
+    monJ = j; renderMonitor();
     // recent sessions
     const box = document.getElementById("dr-list"), S = j.sessions || [], skey = JSON.stringify(S);
     if (box._key !== skey && S.length) {
@@ -1532,6 +1565,80 @@
       }).join("");
     }
   }
+
+
+  /* ---- BATTERY MONITOR + screen durations (drain.json "mon": hourly / daily buckets from hours.log) ---- */
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const fmtDur = sec => { const s = Math.max(0, Math.round(Number(sec) || 0)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    return h > 0 ? h + "H " + String(m).padStart(2, "0") + "M" : (s > 0 && s < 60) ? s + "S" : m + "M"; };
+  let monJ = null, monOpen = lsGet("pwr_mon_open", "0") === "1", monRange = lsGet("pwr_mon_range", "day") === "wk" ? "wk" : "day", monSel = null, apHour = null;
+  function applyMon() {
+    const b = document.getElementById("mon-body"); if (!b) return;
+    b.classList.toggle("hidden", !monOpen);
+    document.getElementById("mon-pill").textContent = monOpen ? "CLOSE" : "OPEN";
+    document.getElementById("mon-head").setAttribute("aria-expanded", monOpen ? "true" : "false");
+  }
+  function toggleMon() { monOpen = !monOpen; lsSet("pwr_mon_open", monOpen ? "1" : "0"); applyMon(); if (monOpen) renderMonitor(); }
+  function setMonRange(r) { monRange = r; monSel = null; apHour = null; lsSet("pwr_mon_range", r); renderMonitor(); renderApps(); }
+  function selMon(k) {
+    monSel = monSel === k ? null : k;
+    if (monRange === "day") { apHour = monSel; if (monSel) apMetric = "bat"; } else apHour = null;
+    renderMonitor(); renderApps();
+  }
+  document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && document.activeElement && document.activeElement.id === "mon-head") { e.preventDefault(); toggleMon(); } });
+  function renderMonitor() {
+    const j = monJ; if (!j || !document.getElementById("mon-lc")) return;
+    const M = j.mon || {}, T = monRange === "day" ? M.day : M.wk, lc = j.lc || [0, 0];
+    setTxt("dr-on", T ? fmtDur(T.on) : "--"); setTxt("dr-off", T ? fmtDur(T.off) : "--");
+    const sub = monRange === "day" ? "TODAY" : "LAST 7 DAYS"; setTxt("dr-on-s", sub); setTxt("dr-off-s", sub);
+    const ago = lc[0] > 0 ? Math.max(0, j.ts - lc[0]) : -1;
+    setTxt("mon-lc", lc[0] > 0 ? String(lc[1]) : "--");
+    setTxt("mon-lc-t", ago < 0 ? "% LAST CHARGED \u2022 NO CHARGE LOGGED YET" : ago < 120 ? "% LAST CHARGED \u2022 NOW" : "% LAST CHARGED \u2022 " + (ago < 5400 ? Math.round(ago / 60) + " MIN AGO" : (ago / 3600).toFixed(ago < 36000 ? 1 : 0) + " H AGO"));
+    ["day", "wk"].forEach(r => document.getElementById("mon-r-" + r).classList.toggle("active", r === monRange));
+    applyMon(); if (!monOpen) return;
+    const svg = document.getElementById("mon-chart"), NS = "http://www.w3.org/2000/svg", key = JSON.stringify([monRange, monSel, M.hrs, M.days]);
+    if (svg._key === key) return; svg._key = key; svg.textContent = ""; svg._cols = [];
+    const add = (tag, at, st, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (st) for (const k in st) e.style[k] = st[k]; if (txt) e.textContent = txt; svg.appendChild(e); return e; };
+    const hh = t => String(new Date(t * 1000).getHours()).padStart(2, "0");
+    let selTxt, legTxt;
+    if (monRange === "day") {
+      const d0 = new Date(j.ts * 1000); d0.setHours(0, 0, 0, 0); const mid = Math.floor(d0.getTime() / 1000), by = {};
+      (M.hrs || []).forEach(h => { by[h.h] = h; });
+      for (let i = 0; i < 24; i++) {
+        const t = mid + i * 3600, h = by[t], x = 9 + i * 13.6, lit = h ? Math.min(10, Math.round(h.p / 10)) : 0, sel = monSel === t;
+        svg._cols.push({ x, k: t });
+        for (let r = 0; r < 10; r++) {
+          const on = r < lit, y = 124 - r * 11.4;
+          add("circle", { cx: x, cy: y, r: on ? 3.3 : 2.2 }, { fill: on ? (sel ? "var(--signal-red)" : h.c ? "var(--light)" : "var(--fg)") : "var(--grey)" });
+        }
+      }
+      [[0, "00"], [6, "06"], [12, "12"], [18, "18"], [23, "24"]].forEach(([i, l]) => add("text", { x: i === 0 ? 5 : i === 23 ? 335 : 9 + i * 13.6, y: 147, "font-size": 10, "text-anchor": i === 0 ? "start" : i === 23 ? "end" : "middle", "font-family": "monospace" }, { fill: "var(--fg-muted)" }, l));
+      const h = by[monSel];
+      selTxt = monSel && h ? hh(monSel) + ":00\u2013" + String((Number(hh(monSel)) + 1) % 24).padStart(2, "0") + ":00 \u2022 " + h.p + " % \u2022 ON " + fmtDur(h.on) + " \u2022 OFF " + fmtDur(h.off) : "TAP AN HOUR FOR ITS LEVEL AND APPS";
+      legTxt = '<span><span style="color:var(--signal-red)">&#9679;</span> SELECTED</span><span>1 DOT = 10 %</span><span style="color:var(--light)">&#9679; CHARGING</span>';
+    } else {
+      const D = M.days || [], maxu = Math.max(10, ...D.map(d => d.u)), unit = Math.max(10, Math.ceil(maxu / 10 / 5) * 5);
+      D.forEach((d, i) => {
+        const x = 28 + i * 47.3, lit = d.u > 0 ? Math.max(1, Math.min(10, Math.round(d.u / unit))) : 0, sel = monSel === d.d;
+        svg._cols.push({ x, k: d.d });
+        for (let r = 0; r < 10; r++) { const on = r < lit; add("circle", { cx: x, cy: 124 - r * 11.4, r: on ? 4.6 : 2.6 }, { fill: on ? (sel ? "var(--signal-red)" : "var(--fg)") : "var(--grey)" }); }
+        add("text", { x, y: 147, "font-size": 10, "text-anchor": "middle", "font-family": "monospace" }, { fill: i === D.length - 1 ? "var(--fg)" : "var(--fg-muted)" }, i === D.length - 1 ? "TODAY" : new Date(d.d * 1000).toLocaleDateString(undefined, { weekday: "short" }).toUpperCase());
+      });
+      const d = D.find(x => x.d === monSel);
+      selTxt = d ? new Date(d.d * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase() + " \u2022 DRAINED " + d.u + " % \u2022 ON " + fmtDur(d.on) + " \u2022 OFF " + fmtDur(d.off) : "TAP A DAY \u2022 DRAIN = % USED WHILE UNPLUGGED";
+      legTxt = '<span><span style="color:var(--signal-red)">&#9679;</span> SELECTED</span><span>1 DOT = ' + unit + ' %</span>';
+    }
+    setTxt("mon-sel", selTxt); document.getElementById("mon-leg").innerHTML = legTxt;
+  }
+  (function () {   // one delegated tap handler: nearest column wins, so a thin 13 px column is still easy to hit
+    const svg = document.getElementById("mon-chart"); if (!svg) return;
+    svg.addEventListener("click", e => {
+      const r = svg.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * 340; let best = null, bd = 1e9;
+      (svg._cols || []).forEach(c => { const d = Math.abs(c.x - vx); if (d < bd) { bd = d; best = c; } });
+      if (best) selMon(best.k);
+    });
+  })();
 
   /* ---- APPS : who drains the battery / who is used most (apps.json, rebuilt by the daemon every 15 min) ---- */
   const APP_NAMES = {
@@ -1551,6 +1658,7 @@
   const UID_NAMES = { 0: "Kernel / root", 1000: "Android System", 1001: "Phone / radio", 1002: "Bluetooth", 1010: "Wi-Fi", 1013: "Media server",
     1019: "DRM", 1021: "GPS", 1041: "Audio server", 1047: "Camera server", 1073: "UWB", 2000: "Shell" };
   function appName(r) {
+    if (r.k === "idle") return "Screen off / idle";
     if (r.u >= 0 && r.u < 10000 && UID_NAMES[r.u]) return UID_NAMES[r.u];
     if (r.p && APP_NAMES[r.p]) return APP_NAMES[r.p];
     if (!r.p) return r.u >= 0 ? "App uid " + r.u : (r.k || "?");
@@ -1573,23 +1681,26 @@
     appsBusy = false; renderApps();
   }
   function setApMetric(m) { apMetric = m; localStorage.setItem("pwr_ap_metric", m); renderApps(); }
-  function setApRange(r) { apRange = r; localStorage.setItem("pwr_ap_range", r); renderApps(); }
+  function setApRange(r) { apRange = r; localStorage.setItem("pwr_ap_range", r); apHour = null; monSel = null; renderMonitor(); renderApps(); }
   function renderApps() {
     const box = document.getElementById("ap-list"); if (!box) return;
     ["bat", "time"].forEach(m => document.getElementById("ap-m-" + m).classList.toggle("active", m === apMetric));
-    ["chg", "h24", "day", "week", "month"].forEach(r => document.getElementById("ap-r-" + r).classList.toggle("active", r === apRange));
+    ["chg", "h24", "day", "week", "month"].forEach(r => document.getElementById("ap-r-" + r).classList.toggle("active", r === apRange && !apHour));
     const note = document.getElementById("ap-note"), empty = t => { box.innerHTML = `<div class="hist-item" style="justify-content:center;color:var(--fg-muted);text-align:center;">${t}</div>`; };
     if (!apData) { empty("COLLECTING... the first app snapshot lands about a minute after the daemon starts"); note.textContent = ""; return; }
     const fmtDay = t => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase() + " " + new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     let rows = [], tot = 0, val, sub;
     if (apMetric === "bat") {
-      const R = (apData.r && apData.r[apRange]) || { rows: [], tot: 0 };
+      const est = apData.src === "est", HR = apHour && apData.hr ? apData.hr[apHour] : null;
+      const R = apHour ? (HR || { rows: [], tot: 0 }) : ((apData.r && apData.r[apRange]) || { rows: [], tot: 0 });
       rows = R.rows || []; tot = Number(R.tot) || 0;
-      val = r => (tot > 0 ? (100 * r.m / tot).toFixed(1) : "0.0") + "%"; sub = r => Math.round(r.m) + " mAh";
-      note.textContent = apRange === "chg"
-        ? "SINCE LAST CHARGE \u2022 Android's own power estimate, system apps included"
+      val = r => (tot > 0 ? (100 * r.m / tot).toFixed(1) : "0.0") + "%"; sub = r => est ? "\u2212" + r.m.toFixed(1) + "% BATT" : Math.round(r.m) + " mAh";
+      const hh = t => String(new Date(t * 1000).getHours()).padStart(2, "0");
+      note.textContent = apHour ? "HOUR " + hh(apHour) + ":00\u2013" + String((Number(hh(apHour)) + 1) % 24).padStart(2, "0") + ":00 \u2022 " + (est ? "ESTIMATE FROM REAL DRAIN + APP SCREEN TIME" : "ANDROID'S POWER MODEL")
+        : est ? (apRange === "chg" ? "SINCE LAST UNPLUG" : "ESTIMATE") + " \u2022 real battery drop shared by app screen time \u2022 " + (Number(apData.first) > 0 ? "logging since " + fmtDay(apData.first) : "logging just started") + " \u2022 unplugged use only"
+        : apRange === "chg" ? "SINCE LAST CHARGE \u2022 Android's own power estimate, system apps included"
         : "ESTIMATE FROM ANDROID'S POWER MODEL \u2022 " + (Number(apData.first) > 0 ? "logging since " + fmtDay(apData.first) : "logging just started") + " \u2022 unplugged use only";
-      if (!rows.length) { empty(Number(apData.ok) === 0 ? "No per-app battery data from this ROM yet.<br>A sample was saved to /data/adb/oplus_batt_pro/appdbg.txt" : "COLLECTING... this range fills in as the log runs (every 15 min)"); return; }
+      if (!rows.length) { empty(Number(apData.ok) === 0 ? "Android gave no per-app power data and usage stats are unavailable.<br>A sample was saved to /data/adb/oplus_batt_pro/appdbg.txt" : apHour ? "No per-app data logged for that hour yet" : est ? "COLLECTING... apps appear after the first 1 % of battery drop" : "COLLECTING... this range fills in as the log runs (every 15 min)"); return; }
     } else {
       const k = (apRange === "week" || apRange === "month") ? apRange : "day";
       rows = ((apData.use && apData.use[k]) || []).map(x => ({ p: x.p, s: x.s, u: -1, k: x.p, m: x.t }));
@@ -1958,8 +2069,47 @@
     DESIGN_MAH:  v => /^\d{1,5}$/.test(v) && (Number(v) === 0 || (Number(v) >= 1000 && Number(v) <= 20000)),
     VIBRATE:     v => /^[01]$/.test(v),
     SOUND:       v => /^[01]$/.test(v),
-    DRAINLOG:    v => /^[01]$/.test(v)
+    DRAINLOG:    v => /^[01]$/.test(v),
+    CHG_LIMIT_ON: v => /^[01]$/.test(v),
+    CHG_LIMIT:   v => /^\d{2,3}$/.test(v) && Number(v) >= 60 && Number(v) <= 100
   };
+
+  /* ---- Charging limit: config.env holds CHG_LIMIT_ON / CHG_LIMIT, the daemon enforces it and reports in chglimit.json ---- */
+  let lim = { on: 0, limit: 80, held: 0, node: "", fixes: 0, nonode: 0 };
+  function renderLimit() {
+    const r = document.getElementById("lim-range"); if (!r) return;
+    document.getElementById("lim-on").classList.toggle("active", !!lim.on);
+    document.getElementById("lim-off").classList.toggle("active", !lim.on);
+    if (document.activeElement !== r) r.value = lim.limit;
+    setTxt("lim-val", r.value + " %");
+    const L = Number(r.value);
+    setTxt("set-lim-note", !lim.on ? "OFF \u2022 the phone's own limit applies"
+      : lim.held ? "HOLDING AT " + L + " % \u2022 via " + (lim.node || "charge control")
+      : lim.nonode ? "NO CONTROL NODE ACCEPTED \u2022 see chglimit.txt"
+      : "ACTIVE \u2022 stops at " + L + " %, resumes at " + (L - 2) + " %" + (lim.fixes ? " \u2022 FIXED " + lim.fixes + " EARLY STOP" + (lim.fixes > 1 ? "S" : "") : ""));
+  }
+  async function loadLimit() {
+    try {
+      let txt = "";
+      try { const r = await fetch("chglimit.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
+      if (!txt || txt.indexOf("{") < 0) { try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/chglimit.json 2>/dev/null")); } catch (e) {} }
+      const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
+      if (i >= 0 && j > i) { const d = JSON.parse(txt.slice(i, j + 1)); lim = { on: d.on ? 1 : 0, limit: d.limit || 80, held: d.held, node: d.node || "", fixes: d.fixes || 0, nonode: d.nonode }; }
+    } catch (e) {}
+    renderLimit();
+  }
+  async function setLimitOn(v) {
+    const r = document.getElementById("lim-range"); lim.on = v; if (v) lim.limit = Number(r.value); renderLimit();
+    if (v) await setConfig("CHG_LIMIT", r.value);
+    if (!(await setConfig("CHG_LIMIT_ON", v))) loadLimit();
+  }
+  (function () {
+    const r = document.getElementById("lim-range"); if (!r) return;
+    r.addEventListener("input", () => { setTxt("lim-val", r.value + " %"); if (lim.on) setTxt("set-lim-note", "ACTIVE \u2022 stops at " + r.value + " %, resumes at " + (Number(r.value) - 2) + " %"); });
+    r.addEventListener("change", async () => { lim.limit = Number(r.value); await setConfig("CHG_LIMIT", r.value); renderLimit(); });
+    setTimeout(loadLimit, 900);
+    setInterval(() => { if (!document.hidden && document.getElementById("tab-all").classList.contains("active")) loadLimit(); }, 10000);
+  })();
 
   async function testHaptics() {
     const cmd = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
@@ -2373,7 +2523,7 @@
   })();
 
   /* refresh-rate badge */
-  Engine.onRate = hz => { $("ca-fps").textContent = hz + " HZ"; };
+  Engine.onRate = hz => { const el = $("ca-fps"); el.textContent = (hz > 65 ? 60 : hz) + " FPS"; el.title = "animation 60 fps \u2022 panel " + hz + " Hz"; };
 
   /* ==========================================================================
      RUN PROCESS — the Action screen as a Web UI.
@@ -2399,13 +2549,20 @@
      ========================================================================== */
   const Sfx = (() => {
     const AC = window.AudioContext || window.webkitAudioContext;
-    let ctx = null, master = null, on = true, plan = null, t0 = 0, sched = false, hint = null;
-    const ensure = () => { if (!AC) return false; if (!ctx) { try { ctx = new AC(); } catch (e) { return false; } } return true; };
+    let ctx = null, master = null, on = true, plan = null, t0 = 0, sched = false, hint = null, loaded = false;
+    const bufs = { tick: null, done: null };       // the phone's own default UI sounds (webroot/snd, copied by sys_sound.sh)
+    function loadBufs() {
+      if (!ctx || loaded) return; loaded = true;
+      ["tick", "done"].forEach(n => { try { fetch("snd/" + n + ".ogg").then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).then(buf => { bufs[n] = buf; }).catch(() => {}); } catch (e) {} });
+    }
+    const ensure = () => { if (!AC) return false; if (!ctx) { try { ctx = new AC(); } catch (e) { return false; } } loadBufs(); return true; };
     /* v4.5.5: the level follows the phone's MEDIA volume (and any headphone safety limit); nothing here changes it.
        Peaks are moderate and a limiter caps any pile-up of overlapping tones, so nothing can spike in earbuds. */
     const voice = d => d <= 8 ? [2600, 0.012, 0.12] : d <= 14 ? [2000, 0.014, 0.14] : d <= 22 ? [1250, 0.036, 0.20]
                      : d <= 30 ? [900, 0.058, 0.24] : d <= 45 ? [700, 0.110, 0.30] : d <= 70 ? [880, 0.150, 0.32] : [1320, 0.280, 0.34];
     function blip(at, dur) {
+      const sb = dur >= 100 ? bufs.done : bufs.tick;       // last beat = system confirm sound, every other beat = system tick
+      if (sb) { try { const s = ctx.createBufferSource(); s.buffer = sb; s.playbackRate.value = dur >= 100 ? 1 : dur >= 45 ? 0.85 : 1; s.connect(master); s.start(at); return; } catch (e) {} }
       const v = voice(dur), o = ctx.createOscillator(), g = ctx.createGain();
       o.type = dur >= 45 ? "triangle" : "sine"; o.frequency.setValueAtTime(v[0], at);
       g.gain.setValueAtTime(0.0001, at);
@@ -2454,6 +2611,7 @@
       if (master && ctx) { const m = master; master = null; try { m.gain.setTargetAtTime(0, ctx.currentTime, 0.015); setTimeout(() => { try { m.disconnect(); } catch (e) {} }, 200); } catch (e) {} }
     }
     ["pointerdown", "touchstart", "keydown"].forEach(ev => window.addEventListener(ev, unlock, { capture: true, passive: true }));
+    setTimeout(ensure, 1200);                              // decode the system sounds early so the first run already uses them
     return { play, stop, unlock, set enabled(v) { on = !!v; if (!on) stop(); }, get enabled() { return on; } };
   })();
 
