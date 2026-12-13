@@ -2075,7 +2075,7 @@
   };
 
   /* ---- Charging limit: config.env holds CHG_LIMIT_ON / CHG_LIMIT, the daemon enforces it and reports in chglimit.json ---- */
-  let lim = { on: 0, limit: 80, held: 0, node: "", fixes: 0, nonode: 0, unv: 0 };
+  let lim = { on: 0, limit: 80, held: 0, node: "", fixes: 0, nonode: 0, unv: 0, why: "" };
   function renderLimit() {
     const r = document.getElementById("lim-range"); if (!r) return;
     document.getElementById("lim-on").classList.toggle("active", !!lim.on);
@@ -2085,7 +2085,7 @@
     const L = Number(r.value);
     setTxt("set-lim-note", !lim.on ? "OFF \u2022 the phone's own limit applies"
       : lim.held ? "HOLDING AT " + L + " % \u2022 via " + (lim.node || "charge control") + (lim.unv ? " \u2022 UNVERIFIED, TAP TO COPY DIAG" : "")
-      : lim.nonode ? "NO CONTROL NODE ACCEPTED \u2022 TAP HERE TO COPY DIAGNOSTICS"
+      : lim.nonode ? (lim.why === "none" ? "NO WRITABLE CHARGE-CONTROL FILE ON THIS PHONE" : "EVERY CHARGE-CONTROL WRITE WAS REFUSED") + " \u2022 TAP HERE TO COPY DIAGNOSTICS"
       : "ACTIVE \u2022 stops at " + L + " %, resumes at " + (L - 2) + " %" + (lim.fixes ? " \u2022 FIXED " + lim.fixes + " EARLY STOP" + (lim.fixes > 1 ? "S" : "") : ""));
   }
   async function loadLimit() {
@@ -2094,7 +2094,7 @@
       try { const r = await fetch("chglimit.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
       if (!txt || txt.indexOf("{") < 0) { try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/chglimit.json 2>/dev/null")); } catch (e) {} }
       const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
-      if (i >= 0 && j > i) { const d = JSON.parse(txt.slice(i, j + 1)); lim = { on: d.on ? 1 : 0, limit: d.limit || 80, held: d.held, node: d.node || "", fixes: d.fixes || 0, nonode: d.nonode, unv: d.unv || 0 }; }
+      if (i >= 0 && j > i) { const d = JSON.parse(txt.slice(i, j + 1)); lim = { on: d.on ? 1 : 0, limit: d.limit || 80, held: d.held, node: d.node || "", fixes: d.fixes || 0, nonode: d.nonode, unv: d.unv || 0, why: d.why || "" }; }
     } catch (e) {}
     renderLimit();
   }
