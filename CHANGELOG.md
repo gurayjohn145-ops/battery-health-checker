@@ -1,3 +1,17 @@
+## v4.7.4
+
+### Fixed
+- Charging limit: a control file the kernel accepted a write to is no longer rejected just because it reads back a different value. Some OPlus drivers report their own state right after a write, which made every node look "refused" and ended in NO CONTROL NODE ACCEPTED. Whether charging really stopped is still checked from the charge current / status.
+- A read-only or ignored charge_control_end_threshold no longer blocks the other control nodes (falls through after 30 s of charging past the limit).
+- Installing an update now restarts the old background daemon, so the new scripts run right away instead of the old code staying in memory.
+
+### Improved
+- The WebUI now says why the limit is not working: "no writable charge-control file" or "every write was refused".
+- Copy Diagnostics now includes SELinux mode, kernel, ROM build, file permissions and the failure reason.
+
+### Notes
+- Tested in a simulated sysfs, not yet on every device. If the limit still does not hold, tap the red status text in Settings, copy the diagnostics and attach them to an issue.
+
 ## v4.7.3
 - **Charging Limit Fix:** Cuts charging within ~1 second of reaching the set limit and displays `NOT CHARGING` in the WebUI while holding.
 - **Freeze & Stability Fixes:** Runs heavy per-app stats collection only when the phone is quiet, prevents haptics from piling up, and adds a boot guard / safe mode.
