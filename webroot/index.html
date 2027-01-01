@@ -2,12 +2,27 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>BATTERY HEALTH CHECKER</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700;800&family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@1,6..72,400&display=swap" rel="stylesheet" />
+<script>
+  /* Interface chosen in SETTINGS. The glass files are only requested while that interface is selected. A start that never
+     finished (GPU driver crash) is counted; after two in a row the original comes back by itself. */
+  (function () {
+    var glass = false, need = function (f) { document.write('<link rel="preload" href="fonts/' + f + '.woff2" as="font" type="font/woff2" crossorigin />'); };
+    try { glass = localStorage.getItem("pwr_ui") === "glass" && Number(localStorage.getItem("pwr_glass_try") || 0) < 2; } catch (e) {}
+    // each interface asks only for its own typeface
+    if (!glass) { need("geist-mono"); need("doto"); return; }
+    document.documentElement.dataset.ui = "glass"; need("inter");
+    document.write('<link rel="stylesheet" id="lg-css" href="glass.css?v=600">');
+  })();
+</script>
 <style>
+  /* bundled: the page used to wait for fonts.googleapis.com before its first paint */
+  @font-face { font-family: 'Doto'; src: url(fonts/doto.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: 'Geist'; src: url(fonts/geist.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: 'Geist Mono'; src: url(fonts/geist-mono.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: 'Newsreader'; src: url(fonts/newsreader-italic.woff2) format('woff2'); font-weight: 400; font-style: italic; font-display: swap; }
+
   :root,
   [data-theme="dark"] {
     --bg: #000000;
@@ -174,7 +189,7 @@
 
   .pill-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r-pill);
@@ -249,6 +264,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .tag-pill.live-red {
@@ -516,18 +533,6 @@
     padding-top: 4px;
   }
 
-  .wave-bar {
-    flex: 1;
-    background: var(--fg-dim);
-    border-radius: 99px;
-    min-height: 3px;
-    transition: height 0.25s ease, background-color 0.25s ease;
-  }
-
-  .wave-bar.latest {
-    background: var(--signal-red);
-  }
-
   .tank-head {
     display: flex;
     justify-content: space-between;
@@ -537,7 +542,7 @@
 
   .dot-progress {
     display: grid;
-    grid-template-columns: repeat(25, 1fr);
+    grid-template-columns: repeat(20, 1fr);
     gap: 3px;
     padding: 6px;
     border: 1px solid var(--border);
@@ -805,6 +810,72 @@
   .hidden {
     display: none !important;
   }
+  .app { transition: opacity 0.18s ease; }
+  .ui-swap .app, .ui-swap #lg { opacity: 0; }
+
+  /* ===== BATTERY MONITOR ===== */
+  .bm-chart { display: block; width: 100%; height: auto; touch-action: manipulation; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .bm-chart text { font-family: var(--font-mono); fill: var(--fg-muted); font-size: 9px; }
+  .bm-grid { stroke: var(--grey); stroke-width: 0.8; }
+  .c-red { fill: var(--signal-red); } .c-fg { fill: var(--fg); } .c-stub { fill: var(--grey); }
+  .bm-under, .bm-dot { fill: var(--signal-red); }
+  /* bars grow once when the view opens; live updates never animate, so they cannot stutter */
+  .bm-chart.grow .bars { transform-origin: 0 130px; animation: bmGrow 0.28s cubic-bezier(.2,.8,.2,1); }
+  @keyframes bmGrow { from { transform: scaleY(0.02); } to { transform: none; } }
+  .bm-heads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .bm-num { display: block; font-family: var(--font-dot); font-size: 38px; font-weight: 700; line-height: 1; margin-bottom: 6px; }
+  .hist-item.pick { cursor: pointer; }
+  .hist-item.live, .hist-item.on { border-color: var(--signal-red); }
+  .hist-item.live .hist-score { color: var(--signal-red); }
+  #hist-list .hist-item > div:last-child:not(:first-child), #hist-live .hist-item > div:last-child, #dr-list .hist-item > div:last-child:not(:first-child) { text-align: right; flex-shrink: 0; white-space: nowrap; }
+  #hist-live:empty { display: none; }
+  .btn-row:has(#btn-reset.hidden) { grid-template-columns: 1fr; }
+  .armed { color: var(--signal-red) !important; border-color: var(--signal-red) !important; }
+  .card, .sensor-card { contain: layout paint style; }
+  .bm-title {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+  }
+  .bm-legend { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .bm-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .bm-swatch { width: 7px; height: 10px; border-radius: 3px; display: inline-block; }
+  .bm-swatch.red  { background: var(--signal-red); }
+  .bm-swatch.white { background: var(--fg); }
+  .bm-swatch.chg  { background: var(--fg); box-shadow: inset 0 3px 0 var(--signal-red); }
+  .bm-session {
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: var(--r-inner);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .bm-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .bm-row:last-of-type { border-bottom: none; }
+  .bm-k { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; color: var(--fg-muted); text-transform: uppercase; }
+  .bm-v { font-family: var(--font-dot); font-size: 14px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; text-align: right; }
+  .bm-v.red { color: var(--signal-red); }
+  .bm-empty { font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted); line-height: 1.55; }
+  .bm-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--fg);
+    border-radius: var(--r-pill);
+    padding: 8px 13px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .bm-btn:active { transform: scale(0.97); }
+  .bm-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  @media (prefers-reduced-motion: reduce) { .bm-chart.grow .bars { animation: none; } }
 </style>
 </head>
 <body>
@@ -833,6 +904,7 @@
     <button class="pill-tab active" id="tab-all" onclick="setTab('all')">ALL</button>
     <button class="pill-tab" id="tab-logs" onclick="setTab('logs')">WH LOGS</button>
     <button class="pill-tab" id="tab-drain" onclick="setTab('drain')">DRAIN</button>
+    <button class="pill-tab" id="tab-settings" onclick="setTab('settings')">SETTINGS</button>
   </nav>
 
   <!-- HERO CARD -->
@@ -852,8 +924,8 @@
         <div class="delta-trend" id="health-verdict">
           <span class="red-txt">●</span> <span>MOUNTING OPLUS BMS...</span>
         </div>
-        <div class="delta-trend">
-          <span>CHARGE LEVEL :</span> <strong id="soc-inline" style="color:var(--fg);">--%</strong>
+        <div class="delta-trend" style="white-space:nowrap;">
+          <span>LEVEL :</span> <strong id="soc-inline" style="color:var(--fg);">--%</strong>
         </div>
       </div>
 
@@ -866,15 +938,15 @@
     </div>
 
     <div class="matrix-3">
-      <div class="m-box active-box">
-        <span class="m-lbl">FCC (mAh)</span>
+      <div class="m-box active-box" id="box-bms">
+        <span class="m-lbl">BMS FCC</span>
         <span class="m-num" id="m-fcc">--</span>
-        <span class="m-sub">Current Capacity</span>
+        <span class="m-sub" id="m-des">-- / -- mAh</span>
       </div>
-      <div class="m-box">
-        <span class="m-lbl">DESIGN (mAh)</span>
-        <span class="m-num" id="m-des">--</span>
-        <span class="m-sub">Design Capacity</span>
+      <div class="m-box" id="box-real">
+        <span class="m-lbl">REAL WH</span>
+        <span class="m-num" id="m-real">--%</span>
+        <span class="m-sub" id="m-real-sub">BMS EST</span>
       </div>
       <div class="m-box">
         <span class="m-lbl">OEM SOH</span>
@@ -901,8 +973,12 @@
         <span class="spec-v" id="chg-mah">+0 mAh (+0%)</span>
       </div>
       <div class="spec-row">
-        <span class="spec-k">Session Elapsed Time</span>
+        <span class="spec-k">Session Time / ETA</span>
         <span class="spec-v" id="chg-time">0s</span>
+      </div>
+      <div class="spec-row">
+        <span class="spec-k">Peak Power / Temp</span>
+        <span class="spec-v" id="chg-peak">-- W • -- °C</span>
       </div>
     </div>
   </section>
@@ -970,6 +1046,14 @@
         <span class="spec-k">Session</span>
         <span class="spec-v" id="r-sess">+0.000 Wh (+0%)</span>
       </div>
+      <div class="spec-row">
+        <span class="spec-k">Capacity Lost (Wear)</span>
+        <span class="spec-v" id="r-wear">-- mAh / -- Wh</span>
+      </div>
+      <div class="spec-row">
+        <span class="spec-k">Est. Internal Resistance</span>
+        <span class="spec-v" id="r-ir">MEASURING...</span>
+      </div>
     </div>
   </section>
 
@@ -981,7 +1065,7 @@
     </div>
     <canvas class="ca-cv" id="ca-cv"></canvas>
     <div class="hist-meta" style="margin:8px 0 10px;font-family:var(--font-mono)"><span id="ca-bc">BEAT 000</span> &bull; live ripples while charging &bull; 1 pulse + 1 tick per second</div>
-    <div class="btn-row"><button class="btn" id="ca-play">PLAY</button><button class="btn" id="ca-vib">VIBRATE: ON</button></div>
+    <div class="btn-row"><button class="btn btn-outline" id="ca-play">PLAY</button><button class="btn btn-outline" id="ca-vib">VIBRATE: ON</button></div>
   </section>
 
   <!-- CHARGE SESSION LOGS : shown only on the WH LOGS tab (setTab) -->
@@ -990,62 +1074,56 @@
       <span class="kicker">CHARGE SESSION LOGS (ALL)</span>
       <span class="tag-pill">HISTORY</span>
     </div>
-    <div id="hist-list" style="display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto;">
+    <div id="hist-live"></div>
+    <div id="hist-list" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;overscroll-behavior:contain;">
       <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">
         Plug in to start logging. Every charge is recorded.
       </div>
     </div>
   </section>
 
-  <!-- DRAIN LOG : shown only on the DRAIN tab -->
-  <section class="card hidden" id="sec-drain">
-    <div class="card-header">
-      <span class="kicker">DRAIN LOG</span>
-      <span class="tag-pill" id="dr-pill">LAST 24 H</span>
-    </div>
-    <div style="display:flex;align-items:baseline;gap:8px;">
-      <span id="dr-rate" style="font-family:var(--font-dot);font-size:38px;font-weight:700;line-height:1;">--</span>
-      <span class="kicker">% / H AVG DRAIN</span>
-    </div>
-    <div class="hist-meta" id="dr-since" style="margin-top:-6px;">COLLECTING... first sample lands within a minute</div>
-    <svg id="dr-chart" viewBox="0 0 340 150" width="100%" role="img" aria-label="24 hour drain chart, one dot is one percent"></svg>
-    <div class="hist-meta" style="display:flex;gap:14px;flex-wrap:wrap;">
-      <span><span style="color:var(--signal-red)">&#9679;</span> SCREEN ON</span>
-      <span><span style="color:var(--fg)">&#9679;</span> SCREEN OFF</span>
-      <span>1 DOT = 1 %</span><span>&#9473; CHARGING</span>
-    </div>
-  </section>
-
-  <!-- BATTERY MONITOR : tap the header to open the hourly / 7-day detail -->
+  <!-- BATTERY MONITOR : DRAIN tab -->
   <section class="card hidden" id="sec-mon">
-    <div class="card-header" id="mon-head" role="button" tabindex="0" aria-expanded="false" onclick="toggleMon()" style="cursor:pointer;">
+    <div class="card-header">
       <span class="kicker">BATTERY MONITOR</span>
-      <span class="tag-pill" id="mon-pill">OPEN</span>
+      <span class="tag-pill" id="mon-pill">LIVE</span>
     </div>
-    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
-      <span id="mon-lc" style="font-family:var(--font-dot);font-size:38px;font-weight:700;line-height:1;">--</span>
-      <span class="kicker" id="mon-lc-t">% LAST CHARGED</span>
+    <div class="bm-heads">
+      <div><span class="bm-num" id="dr-rate">--</span><div class="kicker">% / H AVG DRAIN</div><div class="hist-meta" id="dr-since">COLLECTING...</div></div>
+      <div><span class="bm-num" id="mon-lc">--</span><div class="kicker" id="mon-lc-l">% LAST CHARGED</div><div class="hist-meta" id="mon-lc-t">--</div></div>
     </div>
-    <div id="mon-body" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
-      <div class="theme-switch" role="group" aria-label="Monitor range" style="align-self:stretch;">
-        <button class="theme-btn" id="mon-r-day" onclick="setMonRange('day')">TODAY</button>
-        <button class="theme-btn" id="mon-r-wk" onclick="setMonRange('wk')">LAST 7 DAYS</button>
+    <div class="theme-switch" role="group" aria-label="Monitor range" style="align-self:stretch;">
+      <button class="theme-btn" id="mon-r-day" onclick="setMonRange('day')">TODAY</button>
+      <button class="theme-btn" id="mon-r-wk" onclick="setMonRange('wk')">LAST 7 DAYS</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:4px;">
+      <div class="bm-title" id="mon-t1">BATTERY LEVEL</div>
+      <div class="hist-meta" id="mon-sel" style="margin-top:0;">TAP A BAR TO SEE ITS CHARGE SESSION</div>
+      <svg id="mon-chart" class="bm-chart" viewBox="0 0 340 162" role="img" aria-label="Battery level per hour"></svg>
+      <div class="bm-legend" style="font-family:var(--font-mono);font-size:10px;color:var(--fg-muted);">
+        <span><i class="bm-swatch white"></i><b id="mon-l1" style="font-weight:inherit">LEVEL</b></span><span id="mon-l2"><i class="bm-swatch chg"></i>CHARGED</span><span><i class="bm-swatch red"></i>SELECTED</span>
       </div>
-      <div class="hist-meta" id="mon-sel" style="margin-top:-2px;">TAP AN HOUR</div>
-      <svg id="mon-chart" viewBox="0 0 340 150" width="100%" role="img" aria-label="Battery level per hour, or drain per day" style="touch-action:manipulation;cursor:pointer;"></svg>
-      <div class="hist-meta" id="mon-leg" style="display:flex;gap:14px;flex-wrap:wrap;"></div>
     </div>
+    <div style="display:flex;flex-direction:column;gap:4px;">
+      <div class="bm-title" id="mon-t2">SCREEN TIME PER HOUR</div>
+      <div class="hist-meta" id="mon-act-sel" style="margin-top:0;">--</div>
+      <svg id="mon-act-chart" class="bm-chart" viewBox="0 0 340 162" role="img" aria-label="Screen on and screen off time per hour"></svg>
+      <div class="bm-legend" style="font-family:var(--font-mono);font-size:10px;color:var(--fg-muted);">
+        <span><i class="bm-swatch red"></i>SCREEN ON</span><span><i class="bm-swatch white"></i>SCREEN OFF</span>
+      </div>
+    </div>
+    <div class="bm-session hidden" id="mon-session"></div>
   </section>
 
   <section class="grid-2 hidden" id="sec-drain-tiles">
-    <div class="sensor-card"><div class="sensor-top"><span class="kicker">SCREEN OFF</span></div>
-      <div class="sensor-val" id="dr-off">--</div><div class="hist-meta" id="dr-off-s">TODAY</div></div>
     <div class="sensor-card"><div class="sensor-top"><span class="kicker">SCREEN ON</span></div>
       <div class="sensor-val" id="dr-on" style="color:var(--signal-red)">--</div><div class="hist-meta" id="dr-on-s">TODAY</div></div>
+    <div class="sensor-card"><div class="sensor-top"><span class="kicker">SCREEN OFF</span></div>
+      <div class="sensor-val" id="dr-off">--</div><div class="hist-meta" id="dr-off-s">TODAY</div></div>
     <div class="sensor-card"><div class="sensor-top"><span class="kicker">AVG CURRENT</span></div>
-      <div class="sensor-val" id="dr-ma">-- mA</div></div>
+      <div class="sensor-val" id="dr-ma">-- mA</div><div class="hist-meta" id="dr-ma-s">TODAY</div></div>
     <div class="sensor-card"><div class="sensor-top"><span class="kicker">AVG TEMP</span></div>
-      <div class="sensor-val" id="dr-temp">-- &deg;C</div></div>
+      <div class="sensor-val" id="dr-temp">-- &deg;C</div><div class="hist-meta" id="dr-temp-s">TODAY</div></div>
   </section>
 
   <section class="card hidden" id="sec-drain-apps">
@@ -1069,19 +1147,27 @@
 
   <section class="card hidden" id="sec-drain-list">
     <div class="card-header">
-      <span class="kicker">RECENT DISCHARGE</span>
-      <button class="tag-pill" style="background:none;color:var(--fg-muted);cursor:pointer;" onclick="clearDrain()">CLEAR</button>
+      <span class="kicker">RECENT SESSIONS</span>
+      <button class="tag-pill" style="background:none;color:var(--fg-muted);cursor:pointer;" onclick="clearDrain(this)">CLEAR</button>
     </div>
     <div id="dr-list" style="display:flex;flex-direction:column;gap:8px;">
-      <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">Unplug and use the phone. Sessions of 10 min or more are kept.</div>
+      <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">Loading...</div>
     </div>
   </section>
 
-  <!-- SETTINGS -->
-  <section class="card" id="sec-settings">
+  <!-- SETTINGS : own tab now (SETTINGS) -->
+  <section class="card hidden" id="sec-settings">
     <div class="card-header">
       <span class="kicker">SETTINGS</span>
       <span class="tag-pill" id="set-badge">AUTO</span>
+    </div>
+    <div class="set-row">
+      <div class="set-label">Interface
+        <small id="set-ui-note">Nothing-style dot-matrix design</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Interface">
+        <button class="theme-btn active" id="ui-original" onclick="UI.set('original')">NOTHING</button>
+        <button class="theme-btn" id="ui-glass" onclick="UI.set('glass')">GLASS</button>
+      </div>
     </div>
     <div class="set-row">
       <div class="set-label">Dual-cell charging
@@ -1109,18 +1195,6 @@
         <button class="set-go" onclick="applyDesign()">SET</button>
       </div>
     </div>
-    <div class="set-row" style="flex-wrap:wrap;">
-      <div class="set-label" style="flex:1 1 150px;min-width:0;">Charging limit
-        <small id="set-lim-note">OFF • the phone's own limit applies</small></div>
-      <div class="theme-switch set-ctl" role="group" aria-label="Charging limit">
-        <button class="theme-btn" id="lim-on"  onclick="setLimitOn(1)">ON</button>
-        <button class="theme-btn" id="lim-off" onclick="setLimitOn(0)">OFF</button>
-      </div>
-      <div style="flex-basis:100%;display:flex;align-items:center;gap:12px;margin-top:10px;">
-        <input id="lim-range" type="range" min="60" max="100" step="1" value="80" aria-label="Charging limit percent" style="flex:1;accent-color:var(--signal-red);height:28px;">
-        <span class="set-val" id="lim-val">80 %</span>
-      </div>
-    </div>
     <div class="set-row">
       <div class="set-label">Run-process haptics
         <small id="set-vib-note">Vibrates while Action scans</small></div>
@@ -1140,6 +1214,15 @@
       </div>
     </div>
     <div class="set-row">
+      <div class="set-label">Headline health source
+        <small id="set-hm-note">AUTO uses the BMS capacity, REAL WH when it is not valid</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Health mode">
+        <button class="theme-btn" id="hm-auto" onclick="setConfig('HEALTH_MODE','auto')">AUTO</button>
+        <button class="theme-btn" id="hm-bms"  onclick="setConfig('HEALTH_MODE','bms')">BMS</button>
+        <button class="theme-btn" id="hm-real" onclick="setConfig('HEALTH_MODE','real')">REAL</button>
+      </div>
+    </div>
+    <div class="set-row">
       <div class="set-label">Drain log
         <small id="set-dl-note">Logs battery use once a minute</small></div>
       <div class="theme-switch set-ctl" role="group" aria-label="Drain log">
@@ -1147,6 +1230,20 @@
         <button class="theme-btn" id="dl-off" onclick="setConfig('DRAINLOG','0')">OFF</button>
       </div>
     </div>
+    <div class="set-row">
+      <div class="set-label">Per-app stats
+        <small id="set-ap-note">One snapshot every 30 min, 60 min with the screen off</small></div>
+      <div class="theme-switch set-ctl" role="group" aria-label="Per-app stats">
+        <button class="theme-btn" id="ap-on"  onclick="setConfig('APPSTATS','1')">ON</button>
+        <button class="theme-btn" id="ap-off" onclick="setConfig('APPSTATS','0')">OFF</button>
+      </div>
+    </div>
+    <div class="set-row" style="cursor:pointer;" onclick="toggleDiag()">
+      <div class="set-label">Node diagnostics
+        <small>Check exact sysfs paths, raw values &amp; units</small></div>
+      <span class="tag-pill" id="diag-pill">SHOW</span>
+    </div>
+    <div id="diag-box" class="hidden" style="background:var(--surface-sub);border:1px solid var(--border);border-radius:var(--r-inner);padding:10px 12px;font-family:var(--font-mono);font-size:10px;line-height:1.55;color:var(--fg-muted);word-break:break-all;">Waiting for telemetry...</div>
   </section>
 
   <div class="btn-row">
@@ -1154,15 +1251,15 @@
       <svg class="dot-icon-9x9" style="width:15px;height:15px;" id="ico-sync" viewBox="0 0 9 9"></svg>
       <span>SYNC NOW</span>
     </button>
-    <button class="btn btn-outline" onclick="resetLogs()">
+    <button class="btn btn-outline" id="btn-reset" onclick="resetLogs(this)">
       <svg class="dot-icon-9x9" style="width:15px;height:15px;" id="ico-reset" viewBox="0 0 9 9"></svg>
-      <span>RESET LOGS</span>
+      <span>RESET WH LOGS</span>
     </button>
   </div>
 
   <footer class="editorial-foot">
     <div class="editorial-quote">Precision telemetry, stripped to pure signal.</div>
-    <div class="editorial-spec">VIBE-NOTHING-UI v4.7 • BY JOE • #D71921</div>
+    <div class="editorial-spec">VIBE-NOTHING-UI <span class="ver"></span> • BY JOE • #D71921</div>
   </footer>
 </div>
 
@@ -1171,7 +1268,7 @@
   <div class="run-card">
     <div class="run-head">
       <div>
-        <div class="run-title"><span class="signal-dot pulse"></span><span>PWR·DIAG // v4.7</span></div>
+        <div class="run-title"><span class="signal-dot pulse"></span><span>PWR·DIAG // <span class="ver"></span></span></div>
         <div class="run-sub" id="run-sub">NOTHING • DOT-MATRIX SCAN</div>
       </div>
       <button class="btn btn-outline run-skip" id="run-skip">SKIP</button>
@@ -1196,6 +1293,8 @@
 <div class="toast" id="toast">TELEMETRY SYNCED</div>
 
 <script>
+  const VERSION = "v6.0.0";
+  document.querySelectorAll(".ver").forEach(e => { e.textContent = VERSION; });
   const ICONS_9X9 = {
     bolt: ["....11...","...11....","..11.....",".111111..","....11...","...11....","..11.....",".11......","........."],
     wave: [".........","....1....","...1.1...","...1.1...",".11...1.1",".......1.",".........",".........","........."],
@@ -1237,78 +1336,86 @@
   const TAU = Math.PI * 2;
   const Engine = (() => {
     const RATES = [24, 30, 48, 50, 60, 72, 90, 100, 120, 144, 165, 240];
-    // tasks may ask for { cap60: true }: on >=100 Hz screens they then run on every 2nd/3rd frame, i.e. a steady ~60 fps,
-    // instead of a ragged 120 fps that a busy phone cannot hold (uneven frame times are what the eye reads as stutter)
-    const tasks = [], E = { hz: 60, q: 1, n: 0, add: (fn, o) => tasks.push({ fn, cap: !!(o && o.cap60), last: 0 }), onRate: () => {}, onQuality: () => {} };
-    let last = 0, win = [], lastCheck = 0, work = 0, over = 0, under = 0, locked = false, due = 0, lastRun = 0;
-    const STEP = 1000 / 60;
+    const tasks = [], E = { hz: 60, q: 1, fps: 60, n: 0, add: fn => { tasks.push({ fn }); E.wake(); }, remove: fn => { const i = tasks.findIndex(t => t.fn === fn); if (i >= 0) tasks.splice(i, 1); }, wake, onRate: () => {}, onQuality: () => {} };
+    let raf = 0, idle = 0, last = 0, win = [], lastCheck = 0, locked = false, frameIdx = 0, lastRun = 0, emaFps = 60, lastBadge = 0;
+    /* a task returns false when it has nothing to draw; after 30 such frames the loop stops completely
+       and the panel may drop its refresh rate. Data, taps, tabs and scrolling wake it. */
+    function wake() { idle = 0; if (!raf) { last = 0; raf = requestAnimationFrame(frame); } }
     const snap = ms => { const f = 1000 / ms; let b = RATES[0]; for (const r of RATES) if (Math.abs(r - f) < Math.abs(b - f)) b = r; return b; };
     function frame(now) {
-      requestAnimationFrame(frame);
-      if (!last) { last = now; return; }
-      const dt = now - last; last = now;
-      if (dt > 250 || dt <= 0) return;                    // came back from background: skip the gap
+      raf = requestAnimationFrame(frame);
+      if (!last) { last = now; lastRun = now; return; }
+      const rawDt = now - last; last = now;
+      if (rawDt <= 0 || rawDt > 250) { lastRun = now; return; }
       E.n++;
-      win.push(dt); if (win.length > 150) win.shift();
-      if (win.length >= 24 && now - lastCheck > 1500) {
+      win.push(rawDt); if (win.length > 90) win.shift();
+      if (win.length >= 20 && now - lastCheck > 1500) {
         lastCheck = now;
         const s = win.slice().sort((a, b) => a - b), hz = snap(s[Math.floor(s.length * 0.25)]);
-        if (hz !== E.hz || !locked) { E.hz = hz; locked = true; E.onRate(hz); }
+        if (hz !== E.hz || !locked) { E.hz = hz; locked = true; E.onRate(hz, Math.round(emaFps)); }
       }
-      // 60 fps governor for EVERY animation. On a 90 / 120 Hz panel the tasks run on a fixed 1/60 s timeline
-      // (120 Hz = every 2nd frame, exactly even; 90 Hz = 22/11 ms pairs, average 60), never on each display frame.
-      // Motion uses the real elapsed time, so speed is identical; only the amount of drawing work drops.
-      let tdt = dt;
-      if (E.hz > 65) {
-        if (!due || now - due > 100) due = now;           // first frame, or back from the background
-        if (now + 1.5 < due) return;                       // this display frame is not on the 60 fps grid: skip it
-        due += STEP; if (now - due > STEP) due = now;      // a late frame can never trigger a burst of catch-up frames
-        tdt = lastRun ? now - lastRun : STEP; lastRun = now;
-      } else { due = 0; lastRun = now; }
-      const t0 = performance.now();
-      for (let i = 0; i < tasks.length; i++) {
-        const t = tasks[i];
-        try { t.last = now; t.fn(now, tdt); } catch (e) {}
+      // Integer VSync divider for 120Hz/144Hz (exact even 60fps cadence with zero beat-aliasing!).
+      // On 90Hz panels, run every frame smoothly at native VSync with dt integration (zero 22/11ms judder!).
+      if (E.hz >= 110) {
+        const div = Math.max(2, Math.round(E.hz / 60));
+        frameIdx = (frameIdx + 1) % div;
+        if (frameIdx !== 0) return;
       }
-      work = work * 0.92 + (performance.now() - t0) * 0.08;
-      const budget = 1000 / Math.min(E.hz, 60);
-      // quality only ever steps DOWN quickly; stepping back up needs ~90 s of clear headroom, so the canvases
-      // are not resized back and forth (a resize blanks the canvas for a frame = a visible hitch)
-      if (work > budget * 0.6) { under = 0; if (++over > 90 && E.q > 0.5) { E.q = Math.max(0.5, E.q - 0.25); over = 0; E.onQuality(E.q); } }
-      else if (work < budget * 0.2) { over = 0; if (++under > 5400 && E.q < 1) { E.q = Math.min(1, E.q + 0.25); under = 0; E.onQuality(E.q); } }
-      else { over = under = 0; }
+      const tdt = Math.min(50, Math.max(4, now - lastRun));
+      lastRun = now;
+      emaFps = emaFps * 0.9 + (1000 / tdt) * 0.1;
+      E.fps = Math.round(emaFps);
+      if (now - lastBadge > 1000) { lastBadge = now; E.onRate(E.hz, E.fps); }
+      let busy = false;
+      for (let i = 0; i < tasks.length; i++) { try { if (tasks[i].fn(now, tdt) !== false) busy = true; } catch (e) { if (!tasks[i].err) { tasks[i].err = true; console.error("animation task: " + (e && e.stack || e)); } } }
+      if (busy) idle = 0; else if (++idle > 30) { cancelAnimationFrame(raf); raf = 0; E.onRate(E.hz, null); }
     }
-    requestAnimationFrame(frame);
     return E;
   })();
 
-  /* ---- DotMatrix: cols x rows grid of dots on a canvas.
-         static dim dots are pre-rendered ONCE into an off-screen layer and blitted;
-         each frame only the lit dots are drawn. ---- */
+  /* ---- DotMatrix: GPU-friendly sprite-batched renderer (zero per-frame arc() tessellation!) ---- */
   class DotMatrix {
     constructor(cv, cols, rows, o) {
       this.cv = cv; this.cols = cols; this.rows = rows; this.n = cols * rows;
       this.B = new Float32Array(this.n); this.T = new Uint8Array(this.n);
       this.o = Object.assign({ dimR: 0.2, r0: 0.22, r1: 0.16, mask: null, colors: () => ["#fff"], dim: () => "#222", maxDpr: 2, bgGrid: false }, o || {});
-      this.cx = cv.getContext("2d", { alpha: true, desynchronized: true });
+      // Removed desynchronized:true (causes stutter/tearing on Android Chrome WebView)
+      this.cx = cv.getContext("2d", { alpha: true });
       this.grid = document.createElement("canvas");
+      this.sprites = []; this.spSize = 0;
       this.vis = true; this.P = 8; this.dpr = 1; this.col = this.o.colors(); this.dirty = true;
       if (window.ResizeObserver) new ResizeObserver(() => this.size()).observe(cv);
-      if (window.IntersectionObserver) new IntersectionObserver(es => { this.vis = es[es.length - 1].isIntersecting; }).observe(cv);
-      Engine.onQuality = (prev => q => { prev(q); this.size(); })(Engine.onQuality);
+      if (window.IntersectionObserver) new IntersectionObserver(es => { this.vis = es[es.length - 1].isIntersecting; if (this.vis) Engine.wake(); }).observe(cv);
       this.size();
     }
-    recolor() { this.col = this.o.colors(); this.paintGrid(); this.dirty = true; }
+    recolor() { this.col = this.o.colors(); this.paintGrid(); this.buildSprites(); this.dirty = true; Engine.wake(); }
     size() {
       const w = this.cv.clientWidth, h = this.cv.clientHeight;
       if (w < 20 || h < 10) return;
-      const d = Math.min(window.devicePixelRatio || 1, this.o.maxDpr) * Engine.q;
+      const d = Math.min(window.devicePixelRatio || 1, this.o.maxDpr);
       this.dpr = d; this.P = w / this.cols;
       const pw = Math.round(w * d), ph = Math.round(h * d);
       if (this.cv.width !== pw || this.cv.height !== ph) { this.cv.width = pw; this.cv.height = ph; }
       this.grid.width = pw; this.grid.height = ph;
       this.dirty = true;
       this.paintGrid();
+      this.buildSprites();
+    }
+    buildSprites() {
+      const Pd = this.P * this.dpr;
+      const rMax = Math.max(1.5, Pd * (this.o.r0 + this.o.r1));
+      const sz = Math.ceil(rMax * 2 + 2);
+      this.spSize = sz;
+      this.sprites = this.col.map(color => {
+        const sc = document.createElement("canvas");
+        sc.width = sz; sc.height = sz;
+        const g = sc.getContext("2d");
+        g.fillStyle = color;
+        g.beginPath();
+        g.arc(sz * 0.5, sz * 0.5, rMax, 0, TAU);
+        g.fill();
+        return sc;
+      });
     }
     paintGrid() {
       const g = this.grid.getContext("2d"), P = this.P, d = this.dpr, m = this.o.mask;
@@ -1319,42 +1426,54 @@
         const px = (x + 0.5) * P, py = (y + 0.5) * P; g.moveTo(px + P * this.o.dimR, py); g.arc(px, py, P * this.o.dimR, 0, TAU);
       }
       g.fill();
-      // bgGrid: the static dim grid becomes the canvas element's CSS background, so it is composited by the GPU
-      // and never re-blitted by JavaScript on every frame
       if (this.o.bgGrid) { try { this.cv.style.backgroundImage = "url(" + this.grid.toDataURL() + ")"; this.cv.style.backgroundSize = "100% 100%"; } catch (e) { this.o.bgGrid = false; } }
     }
     clear() { this.B.fill(0); this.T.fill(0); }
     put(i, b, t) { if (b >= this.B[i]) { this.B[i] = b; this.T[i] = t; } }
     putXY(x, y, b, t) { if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return; this.put(y * this.cols + x, b, t); }
-    putF(xf, y, b, t) {                                   // sub-cell position: brightness shared by two neighbours
+    putF(xf, y, b, t) {
       const x0 = Math.floor(xf), f = xf - x0; this.putXY(x0, y, b * (1 - f), t); this.putXY(x0 + 1, y, b * f, t);
     }
-    /* Lit dots are grouped by (colour, 24 brightness levels) and each group is filled with ONE path, so a frame costs a
-       few dozen fills instead of one path + one fill + one alpha change per dot (measured ~2.3x cheaper than per-dot
-       drawing and ~2.3x cheaper than per-dot sprite blits on the same page). No allocations inside the frame loop. */
     draw() {
-      const c = this.cx, Pd = this.P * this.dpr, B = this.B, T = this.T, cols = this.cols, o = this.o, nt = this.col.length, K = 25;
-      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, this.cv.width, this.cv.height);
+      const c = this.cx, Pd = this.P * this.dpr, B = this.B, T = this.T, cols = this.cols, o = this.o;
+      const nt = this.sprites.length;
+      if (!nt || !this.spSize) return;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = 1;
+      c.clearRect(0, 0, this.cv.width, this.cv.height);
       if (!o.bgGrid) c.drawImage(this.grid, 0, 0);
-      if (!this._hd || this._hd.length !== nt * K) { this._hd = new Int16Array(nt * K); this._nx = new Int16Array(this.n); }
-      const hd = this._hd, nx = this._nx; hd.fill(-1);
+      const r0 = o.r0, r1 = o.r1, invMax = 1 / Math.max(0.01, r0 + r1), sz = this.spSize;
+      // Bucket dots into 8 alpha bins so Skia/HWUI flushes GPU state at most 8 times per frame (zero stutter!)
+      const K = 8;
+      if (!this._hd || this._hd.length !== K) { this._hd = new Int16Array(K); this._nx = new Int16Array(this.n); }
+      const hd = this._hd, nx = this._nx;
+      hd.fill(-1);
       for (let i = 0; i < this.n; i++) {
-        let b = B[i]; if (b < 0.01) continue; if (b > 1) b = 1;
-        let lv = (b * 24 + 0.5) | 0; if (lv < 1) lv = 1;
-        const key = (T[i] < nt ? T[i] : 0) * K + lv; nx[i] = hd[key]; hd[key] = i;
+        let b = B[i];
+        if (b < 0.04) continue;
+        if (b > 1) b = 1;
+        const lv = Math.min(K - 1, Math.max(0, (b * K - 0.01) | 0));
+        nx[i] = hd[lv];
+        hd[lv] = i;
       }
-      for (let key = 0; key < nt * K; key++) {
-        let i = hd[key]; if (i < 0) continue;
-        const b = (key % K) / 24, r = Pd * (o.r0 + o.r1 * b);
-        c.globalAlpha = b; c.fillStyle = this.col[(key / K) | 0]; c.beginPath();
-        for (; i >= 0; i = nx[i]) { const x = ((i % cols) + 0.5) * Pd, y = (((i / cols) | 0) + 0.5) * Pd; c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }
-        c.fill();
+      for (let lv = 0; lv < K; lv++) {
+        let i = hd[lv];
+        if (i < 0) continue;
+        c.globalAlpha = (lv + 1) / K;
+        for (; i >= 0; i = nx[i]) {
+          const b = B[i] > 1 ? 1 : B[i];
+          const sp = this.sprites[T[i] < nt ? T[i] : 0];
+          const dw = sz * (r0 + r1 * b) * invMax, dh = dw * 0.5;
+          c.drawImage(sp, ((i % cols) + 0.5) * Pd - dh, (((i / cols) | 0) + 0.5) * Pd - dh, dw, dw);
+        }
       }
-      c.globalAlpha = 1; this.dirty = false;
+      c.globalAlpha = 1;
+      this.dirty = false;
     }
     distFrom(cx, cy) { const D = new Float32Array(this.n); for (let i = 0; i < this.n; i++) D[i] = Math.hypot((i % this.cols) - cx, ((i / this.cols) | 0) - cy); return D; }
   }
 
+  const isGlass = () => document.documentElement.dataset.ui === "glass";
   /* theme colours for the page canvases (white/red/grey follow the Dark/Light switch) */
   const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const themeCols = () => [cssv("--fg"), cssv("--signal-red"), cssv("--fg-dim")];
@@ -1367,7 +1486,7 @@
     '6': ["..##.",".#...","#....","####.","#...#","#...#",".###."], '7': ["#####","....#","...#.","..#..",".#...",".#...",".#..."],
     '8': [".###.","#...#","#...#",".###.","#...#","#...#",".###."], '9': [".###.","#...#","#...#",".####","....#","...#.",".##.."],
     'W': ["#...#","#...#","#...#","#.#.#","#.#.#","##.##","#...#"], '%': ["##..#","##..#","...#.","..#..",".#...","#..##","#..##"],
-    'B': ["...#.","..##.",".##..","#####","..##.",".##..",".#..."], '.': [".",".",".",".",".",".","#"]
+    'B': ["...#.","..##.",".##..","#####","..##.",".##..",".#..."], '.': [".",".",".",".",".",".","#"], '-': [".....",".....",".....",".###.",".....",".....","....."]
   };
   const textW = s => { let w = 0; for (const ch of s) { const g = F57[ch]; w += (g ? g[0].length : 5) + 1; } return Math.max(0, w - 1); };
   function drawText(dm, s, x0, y0, b, t, keep) {
@@ -1405,12 +1524,13 @@
       deg[i] = (Math.atan2(dc, -dr) * 180 / Math.PI + 360) % 360;      // clockwise from 12 o'clock
       ang[i] = Math.atan2(dr, dc);
     }
-    const mix = k => { const a = [255, 255, 255], b = [215, 25, 33]; return "rgb(" + a.map((v, j) => Math.round(v + (b[j] - v) * k)).join(",") + ")"; };
+    const mix = (k, b = [215, 25, 33]) => { const a = [255, 255, 255]; return "rgb(" + a.map((v, j) => Math.round(v + (b[j] - v) * k)).join(",") + ")"; };
     const COLORS = ["#FFFFFF", "#D71921", mix(1/6), mix(2/6), mix(3/6), mix(4/6), mix(5/6)];   // white -> red ramp
     const cv = $("glyph-cv");
     const dm = new DotMatrix(cv, N, N, { dimR: 0.34, r0: 0.34, r1: 0, mask, colors: () => COLORS, dim: () => "#1D1D1D" });
+    new MutationObserver(() => { drawn = ""; dm.recolor(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui"] });
     const ramp = k => k >= 0.92 ? 1 : k <= 0.08 ? 0 : 1 + Math.min(5, Math.max(1, Math.round(k * 6)));   // 0 white .. 1 red, else mix
-    let cacheFor = null, label = "--%";
+    let cacheFor = null, label = "--%", drawn = "";
     function labelOf(d) {
       const soc = Math.max(0, Math.min(100, Number(d.capacity || 0)));
       if (glyphMode === 1) return Math.round(Number(d.bms_health)) + "%";
@@ -1427,9 +1547,15 @@
       }
     }
     function tick(now) {
-      if (!dm.vis) return;
-      dm.clear();
+      if (!dm.vis || isGlass()) return false;                  // glass has its own level gauge
       const d = latestData;
+      if (d && d.status !== "Charging") {                      // resting: only the breathing dot moves, about 12 steps a second
+        if (cacheFor !== d) { cacheFor = d; label = labelOf(d); }
+        const lv = ramp(0.5 - 0.5 * Math.cos((now % 1040) / 1040 * TAU)), key = label + d.capacity + "|" + lv;
+        if (key === drawn && !dm.dirty) return;
+        drawn = key;
+      } else drawn = "";
+      dm.clear();
       if (!d) {                                                // waiting for the first read: red arc orbits the rim
         const a0 = ((now % 6240) / 6240) * TAU - Math.PI;
         for (let i = 0; i < N * N; i++) { if (!mask[i] || dist[i] <= 9.8 || dist[i] > 12.1) continue;
@@ -1453,20 +1579,20 @@
       }
       dm.draw();
     }
-    Engine.add(tick, { cap60: true });
-    return { dm, tick, reset: () => { cacheFor = null; } };
+    Engine.add(tick);
+    return { dm, tick, reset: () => { cacheFor = null; drawn = ""; Hooks.emit("gauge"); Engine.wake(); } };
   })();
 
   function cycleGlyphMode() {
     glyphMode = (glyphMode + 1) % GLYPH_MODES.length;
     localStorage.setItem("pwr_glyph_mode", String(glyphMode));
-    $("glyph-mode-lbl").textContent = GLYPH_MODES[glyphMode];
+    setTxt("glyph-mode-lbl", GLYPH_MODES[glyphMode]);
     Glyph.reset();
     toast(GLYPH_MODES[glyphMode]);
   }
 
   function initDots() {
-    $("glyph-mode-lbl").textContent = GLYPH_MODES[glyphMode];
+    setTxt("glyph-mode-lbl", GLYPH_MODES[glyphMode]);
     $("wh-dots").innerHTML = Array.from({ length: 20 }, (_, i) => `<span class="p-seg" id="pseg-${i}"></span>`).join("");
     $("chg-dots").innerHTML = Array.from({ length: 10 }, (_, i) => `<span class="p-seg" id="cseg-${i}"></span>`).join("");
   }
@@ -1478,167 +1604,253 @@
     document.getElementById("btn-light").classList.toggle("active", theme === "light");
   }
 
+  /* Hooks for the second interface: it listens to the same data and never reads the phone itself. */
+  const Hooks = { data: new Set(), drain: new Set(), tab: new Set(), gauge: new Set(), ring: null, voice: null,
+    emit(k, v) { this[k].forEach(fn => { try { fn(v); } catch (e) { console.error(e); } }); } };
+  const say = v => Hooks.voice ? Hooks.voice(String(v)) : String(v);
+  const sayHTML = s => Hooks.voice ? s.replace(/(^|>)([^<]+)/g, (m, a, t) => a + Hooks.voice(t)) : s;
+
   /* write to the DOM only when the value really changed: re-assigning identical text still dirties style + layout */
-  function setTxt(id, v) { const el = document.getElementById(id); v = String(v); if (el && el.textContent !== v) el.textContent = v; }
+  function setTxt(id, v) { const el = document.getElementById(id); v = say(v); if (el && el.textContent !== v) el.textContent = v; }
 
+  const curTab = () => document.querySelector(".pill-tab.active").id.slice(4);
   function setTab(tab) {
-    ["all", "logs", "drain"].forEach(t => {
-      document.getElementById("tab-" + t).classList.toggle("active", t === tab);
-    });
-    const main = tab !== "all";
-    ["sec-hero", "sec-sensors", "sec-tank", "sec-settings", "sec-chganim"].forEach(id =>
-      document.getElementById(id).classList.toggle("hidden", main));
-    // session logs live on WH LOGS, the discharge log on DRAIN
-    document.getElementById("sec-logs").classList.toggle("hidden", tab !== "logs");
-    ["sec-drain", "sec-mon", "sec-drain-tiles", "sec-drain-apps", "sec-drain-list"].forEach(id =>
-      document.getElementById(id).classList.toggle("hidden", tab !== "drain"));
-    if (latestData) {
-      const isCharging = latestData.status === "Charging" || Number(latestData.is_charging_session) === 1;
-      document.getElementById("sec-charging").classList.toggle("hidden", !isCharging || tab !== "all");
-    }
-    if (tab === "drain") { loadDrain(); loadApps(); }
+    ["all", "logs", "drain", "settings"].forEach(t => $("tab-" + t).classList.toggle("active", t === tab));
+    const show = (ids, on) => ids.forEach(id => $(id).classList.toggle("hidden", !on));
+    show(["sec-hero", "sec-sensors", "sec-tank", "sec-chganim"], tab === "all");
+    show(["sec-settings"], tab === "settings");
+    show(["sec-logs"], tab === "logs");
+    show(["sec-mon", "sec-drain-tiles", "sec-drain-apps", "sec-drain-list"], tab === "drain");
+    show(["btn-reset"], tab === "logs");          // it only clears the WH logs, so it lives next to them
+    if (latestData) updateUI(latestData);
+    if (tab === "drain") { renderDrain(); loadDrain(); renderApps(); loadApps(); }
+    Hooks.emit("tab", tab);
+    Engine.wake();
   }
 
-  /* ---- DRAIN LOG : drain.json is rebuilt by the daemon once a minute; read from the webroot, or via the root shell ---- */
-  let drainBusy = false;
-  async function loadDrain() {
-    if (drainBusy) return; drainBusy = true;
-    try {
-      let txt = "";
-      try { const r = await fetch("drain.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
-      if (!txt || txt.indexOf("{") < 0) {
-        try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/drain.json 2>/dev/null")); } catch (e) {}
-      }
-      const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
-      if (i >= 0 && j > i) renderDrain(JSON.parse(txt.slice(i, j + 1)));
-    } catch (e) { /* keep the COLLECTING state */ }
-    drainBusy = false;
-  }
-  setInterval(() => { if (!document.hidden && document.getElementById("tab-drain").classList.contains("active")) loadDrain(); loadApps(); }, 15000);
-
-  function renderDrain(j) {
-    const f1 = (v, u) => Number(v) < 0 ? "-- " + u : Number(v).toFixed(1) + " " + u;
-    setTxt("dr-rate", Number(j.rate) > 0 ? Number(j.rate).toFixed(1) : "--");
-    const hm = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
-    setTxt("dr-since", Number(j.active) === 1
-      ? "SINCE UNPLUG " + hm(j.since) + " \u2022 " + j.from + " \u2192 " + j.cap + " %"
-      : "CHARGING \u2022 the next discharge starts at unplug");
-    setTxt("dr-ma", Number(j.ma) > 0 ? Math.round(j.ma) + " mA" : "-- mA");
-    setTxt("dr-temp", Number(j.temp) > 0 ? Number(j.temp).toFixed(1) + " \u00B0C" : "-- \u00B0C");
-    // 24 h dot chart: 1 dot = 1 % (clipped at 10), red = screen mostly on, white = mostly off, grey bar = plugged in
-    const svg = document.getElementById("dr-chart"), NS = "http://www.w3.org/2000/svg";
-    const key = JSON.stringify(j.hours);
-    if (svg._key !== key) {
-      svg._key = key; svg.textContent = "";
-      const add = (tag, at, st, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (st) for (const k in st) e.style[k] = st[k]; if (txt) e.textContent = txt; svg.appendChild(e); return e; };
-      const H = j.hours || [];
-      H.forEach((h, i) => {
-        const x = 9 + i * 13.6;
-        for (let r = 0; r < 10; r++) {
-          const lit = r < h.d, y = 124 - r * 11.4;
-          const col = (h.c && r === 0) ? "var(--light)" : lit ? (h.on ? "var(--signal-red)" : "var(--fg)") : "var(--grey)";
-          add("circle", { cx: x, cy: y, r: lit || (h.c && r === 0) ? 3.3 : 2.2 }, { fill: col });
-        }
-      });
-      let s0 = -1;
-      H.forEach((h, i) => { if (h.c && s0 < 0) s0 = i; if ((!h.c || i === H.length - 1) && s0 >= 0) { const e = h.c ? i : i - 1; add("line", { x1: 5 + s0 * 13.6, x2: 13 + e * 13.6, y1: 134, y2: 134, "stroke-width": 1 }, { stroke: "var(--light)" }); s0 = -1; } });
-      const nowH = new Date(j.ts * 1000).getHours();
-      [0, 6, 12, 18, 23].forEach(i => {
-        const hh = (nowH - (23 - i) + 48) % 24;
-        add("text", { x: i === 0 ? 5 : i === 23 ? 335 : 9 + i * 13.6, y: 147, "font-size": 10, "text-anchor": i === 0 ? "start" : i === 23 ? "end" : "middle", "font-family": "monospace" },
-          { fill: "var(--fg-muted)" }, i === 23 ? "NOW" : String(hh).padStart(2, "0"));
-      });
-    }
-    monJ = j; renderMonitor();
-    // recent sessions
-    const box = document.getElementById("dr-list"), S = j.sessions || [], skey = JSON.stringify(S);
-    if (box._key !== skey && S.length) {
-      box._key = skey;
-      const dur = s => { const m = Math.round(s / 60); return m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
-      const day = t => { const d = new Date(t * 1000), n = new Date(), y = new Date(Date.now() - 864e5); const p = d.toDateString();
-        return (p === n.toDateString() ? "TODAY" : p === y.toDateString() ? "YEST" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase()) + " " + hm(t); };
-      box.innerHTML = S.map(x => {
-        const rate = x.sec > 0 ? (x.from - x.to) / (x.sec / 3600) : 0, onPct = (x.on_s + x.off_s) > 0 ? Math.round(100 * x.on_s / (x.on_s + x.off_s)) : 0;
-        return `<div class="hist-item"><div><div><strong>${x.from}\u2192${x.to}%</strong> (\u2212${x.from - x.to}%)</div>
-          <div class="hist-meta">${day(x.start)} \u2022 ${dur(x.sec)}</div></div>
-          <div><div class="hist-score">${rate.toFixed(1)}/H</div><div class="hist-meta">${onPct}% screen on${x.ma > 0 ? " \u2022 " + Math.round(x.ma) + " mA" : ""}</div></div></div>`;
-      }).join("");
-    }
-  }
-
-
-  /* ---- BATTERY MONITOR + screen durations (drain.json "mon": hourly / daily buckets from hours.log) ---- */
+  /* ==========================================================================
+     DRAIN TAB
+     drain_stats.sh adds nothing up here: the logger has already totalled every session and
+     hour, the page only draws them. One request every 10 s while the tab is open.
+     ========================================================================== */
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   const fmtDur = sec => { const s = Math.max(0, Math.round(Number(sec) || 0)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
     return h > 0 ? h + "H " + String(m).padStart(2, "0") + "M" : (s > 0 && s < 60) ? s + "S" : m + "M"; };
-  let monJ = null, monOpen = lsGet("pwr_mon_open", "0") === "1", monRange = lsGet("pwr_mon_range", "day") === "wk" ? "wk" : "day", monSel = null, apHour = null;
-  function applyMon() {
-    const b = document.getElementById("mon-body"); if (!b) return;
-    b.classList.toggle("hidden", !monOpen);
-    document.getElementById("mon-pill").textContent = monOpen ? "CLOSE" : "OPEN";
-    document.getElementById("mon-head").setAttribute("aria-expanded", monOpen ? "true" : "false");
+  const pad2 = n => String(n).padStart(2, "0");
+  const hhmm = t => { const d = new Date(t * 1000); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
+  const dayName = t => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase();
+  const rateOf = (used, sec) => sec >= 600 ? (used / (sec / 3600)).toFixed(1) : "--";
+  const maTxt = v => Number(v) >= 0 ? Math.round(v) + " mA" : "-- mA";
+  const degTxt = v => Number(v) > -90 ? Number(v).toFixed(1) + " \u00B0C" : "-- \u00B0C";
+
+  /* Heavier redraws wait until the finger is off the screen and the page stopped scrolling. */
+  let lastTouch = 0; const calmQ = new Map();
+  ["scroll", "touchmove"].forEach(ev => window.addEventListener(ev, () => { lastTouch = performance.now(); }, { passive: true, capture: true }));
+  function whenCalm(key, fn) {
+    const wait = 160 - (performance.now() - lastTouch);
+    clearTimeout(calmQ.get(key));
+    if (wait <= 0) { calmQ.delete(key); fn(); } else calmQ.set(key, setTimeout(() => whenCalm(key, fn), wait + 10));
   }
-  function toggleMon() { monOpen = !monOpen; lsSet("pwr_mon_open", monOpen ? "1" : "0"); applyMon(); if (monOpen) renderMonitor(); }
-  function setMonRange(r) { monRange = r; monSel = null; apHour = null; lsSet("pwr_mon_range", r); renderMonitor(); renderApps(); }
-  function selMon(k) {
-    monSel = monSel === k ? null : k;
-    if (monRange === "day") { apHour = monSel; if (monSel) apMetric = "bat"; } else apHour = null;
-    renderMonitor(); renderApps();
+  const setHTML = (el, html, raw) => { if (!raw) html = sayHTML(html); if (el._html === html) return false; el._html = html; el.innerHTML = html; return true; };
+
+  let mon = null, monRange = lsGet("pwr_mon_range", "day") === "wk" ? "wk" : "day";
+  let sel = null;                          // null | { h, sid } an hour | { d } a day | { sid } a session from the list
+  let apHour = null;                       // hour filter of the APPS card
+  let drainBusy = false, drainAt = 0;
+
+  async function loadDrain(fresh) {
+    if (drainBusy) return; drainBusy = true;
+    try {
+      let txt = "";
+      if (!mon && !fresh) { try { const r = await fetch("drain.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {} }   // stored copy: first paint only
+      let j = parseDrain(txt);
+      if (j) { mon = j; renderDrain(); Hooks.emit("drain", j); }
+      if (Bridge.present()) j = parseDrain(await Bridge.run(CMD_DRAIN));
+      else { const r = await fetch("drain.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) j = parseDrain(await r.text()); }
+      if (j) { mon = j; drainAt = Date.now(); renderDrain(); Hooks.emit("drain", j); }
+    } catch (e) { /* the last good data stays on screen */ }
+    drainBusy = false;
   }
-  document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && document.activeElement && document.activeElement.id === "mon-head") { e.preventDefault(); toggleMon(); } });
-  function renderMonitor() {
-    const j = monJ; if (!j || !document.getElementById("mon-lc")) return;
-    const M = j.mon || {}, T = monRange === "day" ? M.day : M.wk, lc = j.lc || [0, 0];
-    setTxt("dr-on", T ? fmtDur(T.on) : "--"); setTxt("dr-off", T ? fmtDur(T.off) : "--");
-    const sub = monRange === "day" ? "TODAY" : "LAST 7 DAYS"; setTxt("dr-on-s", sub); setTxt("dr-off-s", sub);
-    const ago = lc[0] > 0 ? Math.max(0, j.ts - lc[0]) : -1;
-    setTxt("mon-lc", lc[0] > 0 ? String(lc[1]) : "--");
-    setTxt("mon-lc-t", ago < 0 ? "% LAST CHARGED \u2022 NO CHARGE LOGGED YET" : ago < 120 ? "% LAST CHARGED \u2022 NOW" : "% LAST CHARGED \u2022 " + (ago < 5400 ? Math.round(ago / 60) + " MIN AGO" : (ago / 3600).toFixed(ago < 36000 ? 1 : 0) + " H AGO"));
-    ["day", "wk"].forEach(r => document.getElementById("mon-r-" + r).classList.toggle("active", r === monRange));
-    applyMon(); if (!monOpen) return;
-    const svg = document.getElementById("mon-chart"), NS = "http://www.w3.org/2000/svg", key = JSON.stringify([monRange, monSel, M.hrs, M.days]);
-    if (svg._key === key) return; svg._key = key; svg.textContent = ""; svg._cols = [];
-    const add = (tag, at, st, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (st) for (const k in st) e.style[k] = st[k]; if (txt) e.textContent = txt; svg.appendChild(e); return e; };
-    const hh = t => String(new Date(t * 1000).getHours()).padStart(2, "0");
-    let selTxt, legTxt;
+  function parseDrain(txt) {
+    const i = String(txt).indexOf("{"), k = String(txt).lastIndexOf("}");
+    if (i < 0 || k < i) return null;
+    try { const j = JSON.parse(txt.slice(i, k + 1)); return j.v === 2 ? j : null; } catch (e) { return null; }
+  }
+
+  const sessBy = id => (mon && id ? mon.cs.find(s => s.id === id) : null) || null;
+  const picked = () => sel ? sessBy(sel.sid) : null;
+
+  function setMonRange(r) { if (monRange === r && !sel) return; monRange = r; lsSet("pwr_mon_range", r); clearSel(); }
+  function clearSel() { sel = null; apHour = null; apMetric = apMetricSaved; renderDrain(); renderApps(); }
+  function pickBar(i) {
+    if (!mon) return;
     if (monRange === "day") {
-      const d0 = new Date(j.ts * 1000); d0.setHours(0, 0, 0, 0); const mid = Math.floor(d0.getTime() / 1000), by = {};
-      (M.hrs || []).forEach(h => { by[h.h] = h; });
-      for (let i = 0; i < 24; i++) {
-        const t = mid + i * 3600, h = by[t], x = 9 + i * 13.6, lit = h ? Math.min(10, Math.round(h.p / 10)) : 0, sel = monSel === t;
-        svg._cols.push({ x, k: t });
-        for (let r = 0; r < 10; r++) {
-          const on = r < lit, y = 124 - r * 11.4;
-          add("circle", { cx: x, cy: y, r: on ? 3.3 : 2.2 }, { fill: on ? (sel ? "var(--signal-red)" : h.c ? "var(--light)" : "var(--fg)") : "var(--grey)" });
-        }
-      }
-      [[0, "00"], [6, "06"], [12, "12"], [18, "18"], [23, "24"]].forEach(([i, l]) => add("text", { x: i === 0 ? 5 : i === 23 ? 335 : 9 + i * 13.6, y: 147, "font-size": 10, "text-anchor": i === 0 ? "start" : i === 23 ? "end" : "middle", "font-family": "monospace" }, { fill: "var(--fg-muted)" }, l));
-      const h = by[monSel];
-      selTxt = monSel && h ? hh(monSel) + ":00\u2013" + String((Number(hh(monSel)) + 1) % 24).padStart(2, "0") + ":00 \u2022 " + h.p + " % \u2022 ON " + fmtDur(h.on) + " \u2022 OFF " + fmtDur(h.off) : "TAP AN HOUR FOR ITS LEVEL AND APPS";
-      legTxt = '<span><span style="color:var(--signal-red)">&#9679;</span> SELECTED</span><span>1 DOT = 10 %</span><span style="color:var(--light)">&#9679; CHARGING</span>';
+      const b = mon.bars[i]; if (!b || b.h > mon.ts) return;
+      if (sel && sel.h === b.h) return clearSel();
+      sel = { h: b.h, sid: b.sid }; apHour = b.h; apMetric = "bat";
     } else {
-      const D = M.days || [], maxu = Math.max(10, ...D.map(d => d.u)), unit = Math.max(10, Math.ceil(maxu / 10 / 5) * 5);
-      D.forEach((d, i) => {
-        const x = 28 + i * 47.3, lit = d.u > 0 ? Math.max(1, Math.min(10, Math.round(d.u / unit))) : 0, sel = monSel === d.d;
-        svg._cols.push({ x, k: d.d });
-        for (let r = 0; r < 10; r++) { const on = r < lit; add("circle", { cx: x, cy: 124 - r * 11.4, r: on ? 4.6 : 2.6 }, { fill: on ? (sel ? "var(--signal-red)" : "var(--fg)") : "var(--grey)" }); }
-        add("text", { x, y: 147, "font-size": 10, "text-anchor": "middle", "font-family": "monospace" }, { fill: i === D.length - 1 ? "var(--fg)" : "var(--fg-muted)" }, i === D.length - 1 ? "TODAY" : new Date(d.d * 1000).toLocaleDateString(undefined, { weekday: "short" }).toUpperCase());
-      });
-      const d = D.find(x => x.d === monSel);
-      selTxt = d ? new Date(d.d * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase() + " \u2022 DRAINED " + d.u + " % \u2022 ON " + fmtDur(d.on) + " \u2022 OFF " + fmtDur(d.off) : "TAP A DAY \u2022 DRAIN = % USED WHILE UNPLUGGED";
-      legTxt = '<span><span style="color:var(--signal-red)">&#9679;</span> SELECTED</span><span>1 DOT = ' + unit + ' %</span>';
+      const b = mon.dbars[i]; if (!b) return;
+      if (sel && sel.d === b.d) return clearSel();
+      sel = { d: b.d }; apHour = null;
     }
-    setTxt("mon-sel", selTxt); document.getElementById("mon-leg").innerHTML = legTxt;
+    renderDrain(); renderApps();
   }
-  (function () {   // one delegated tap handler: nearest column wins, so a thin 13 px column is still easy to hit
-    const svg = document.getElementById("mon-chart"); if (!svg) return;
-    svg.addEventListener("click", e => {
-      const r = svg.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * 340; let best = null, bd = 1e9;
-      (svg._cols || []).forEach(c => { const d = Math.abs(c.x - vx); if (d < bd) { bd = d; best = c; } });
-      if (best) selMon(best.k);
+  function pickSession(id) {
+    if (sel && sel.sid === id && sel.h == null) return clearSel();
+    if (monRange !== "day") { monRange = "day"; lsSet("pwr_mon_range", "day"); }
+    sel = { sid: id }; apHour = null; renderDrain(); renderApps();
+    $("mon-session").scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  /* ---- charts: one SVG string per state, only written when it differs from what is on screen ---- */
+  const CH = { L: 8, R: 300, T: 14, B: 130 }; CH.H = CH.B - CH.T;
+  const f1 = n => n.toFixed(1);
+  const topBar = (x, w, y, b) => {         // rounded top, flat bottom
+    const r = Math.min(w / 2, 6, Math.max(0, b - y));
+    return `M${f1(x)} ${f1(b)}V${f1(y + r)}Q${f1(x)} ${f1(y)} ${f1(x + r)} ${f1(y)}H${f1(x + w - r)}Q${f1(x + w)} ${f1(y)} ${f1(x + w)} ${f1(y + r)}V${f1(b)}Z`;
+  };
+  function chart(el, o) {
+    const n = o.n, pitch = (CH.R - CH.L) / n, w = n > 12 ? Math.min(10.5, pitch * 0.68) : 18, x0 = i => CH.L + i * pitch + (pitch - w) / 2;
+    let s = "";
+    [0, 0.5, 1].forEach(f => { s += `<line class="bm-grid" x1="6" x2="302" y1="${f1(CH.B - CH.H * f)}" y2="${f1(CH.B - CH.H * f)}"/>`; });
+    let g = "";
+    for (let i = 0; i < n; i++) {
+      const parts = o.bar(i), x = x0(i);
+      if (!parts || !parts.length) { g += `<path class="c-stub" d="${topBar(x, w, CH.B - 2, CH.B)}"/>`; continue; }
+      let b = CH.B, top = CH.B, one = "";
+      parts.forEach((p, k) => {
+        const h = Math.max(k ? 0 : 2, p.v * CH.H); if (h < 0.4) return;
+        top = b - h; const last = k === parts.length - 1 || parts.slice(k + 1).every(q => q.v * CH.H < 0.4);
+        one += last ? `<path class="${p.c}" d="${topBar(x, w, top, b)}"/>` : `<rect class="${p.c}" x="${f1(x)}" y="${f1(top)}" width="${f1(w)}" height="${f1(h)}"/>`;
+        if (p.cap) one += `<path class="${p.cap}" d="${topBar(x, w, top, Math.min(b, top + 5))}"/>`;
+        b = top - 1.4;
+      });
+      g += o.dim && o.dim(i) ? `<g opacity=".38">${one}</g>` : one;
+      if (o.mark === i) s += `<circle class="bm-dot" cx="${f1(x + w / 2)}" cy="${f1(Math.max(5, top - 7))}" r="2.8"/>`;
+    }
+    s += `<g class="bars">${g}</g>`;
+    if (o.span) { const a = Math.max(0, o.span[0]), z = Math.min(1, o.span[1]); if (z > a) s += `<rect class="bm-under" x="${f1(CH.L + a * (CH.R - CH.L))}" y="135" width="${f1(Math.max(3, (z - a) * (CH.R - CH.L)))}" height="2.5" rx="1.25"/>`; }
+    [[16, 0], [74, 1], [133, 2]].forEach(([y, k]) => { s += `<text x="337" y="${y}" text-anchor="end">${o.y[k]}</text>`; });
+    o.x.forEach(([p, t]) => { s += `<text x="${f1(CH.L + p * (CH.R - CH.L))}" y="155" text-anchor="middle">${t}</text>`; });
+    const grow = el._mode !== o.mode; el._mode = o.mode; el._n = n;
+    if (setHTML(el, s)) el.classList.toggle("grow", grow);
+  }
+
+  function drawCharts() {
+    const S = picked(), day = monRange === "day", lc = $("mon-chart"), ac = $("mon-act-chart");
+    if (day) {
+      const B = mon.bars, mid = B[0].h, mark = sel && sel.h != null ? B.findIndex(b => b.h === sel.h) : -1;
+      const inS = i => S && B[i].h + 3600 > S.start && B[i].h < (S.end || mon.ts);
+      const span = S ? [(S.start - mid) / 86400, ((S.end || mon.ts) - mid) / 86400] : null, dim = i => S && !inS(i);
+      const x = [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => [h / 24, pad2(h)]);
+      chart(lc, { mode: "day", n: 24, x, y: ["100%", "50%", "0%"], mark, span, dim,
+        bar: i => B[i].has && B[i].p >= 0 ? [{ v: Math.min(100, B[i].p) / 100, c: i === mark ? "c-red" : "c-fg", cap: B[i].c ? (i === mark ? "c-fg" : "c-red") : "" }] : null });
+      chart(ac, { mode: "day", n: 24, x, y: ["60 MIN", "30 MIN", "0"], mark, span, dim,
+        bar: i => B[i].has && B[i].on + B[i].off > 0 ? [{ v: B[i].off / 3600, c: "c-fg" }, { v: B[i].on / 3600, c: "c-red" }] : null });
+    } else {
+      const B = mon.dbars, mark = sel && sel.d ? B.findIndex(b => b.d === sel.d) : -1, dim = i => mark >= 0 && i !== mark;
+      const max = Math.max(100, Math.ceil(Math.max(...B.map(b => b.u)) / 50) * 50);
+      const x = B.map((b, i) => [(i + 0.5) / 7, i === 6 ? "TODAY" : new Date(b.d * 1000).toLocaleDateString(undefined, { weekday: "short" }).toUpperCase()]);
+      chart(lc, { mode: "wk", n: 7, x, y: [max + "%", max / 2 + "%", "0%"], mark, dim, bar: i => B[i].has ? [{ v: B[i].u / max, c: i === mark ? "c-red" : "c-fg" }] : null });
+      chart(ac, { mode: "wk", n: 7, x, y: ["24 H", "12 H", "0"], mark, dim, bar: i => B[i].has && B[i].on + B[i].off > 0 ? [{ v: B[i].off / 86400, c: "c-fg" }, { v: B[i].on / 86400, c: "c-red" }] : null });
+    }
+    setTxt("mon-t1", day ? "BATTERY LEVEL" : "BATTERY USED PER DAY");
+    setTxt("mon-l1", day ? "LEVEL" : "% USED"); $("mon-l2").classList.toggle("hidden", !day);
+    setTxt("mon-t2", day ? "SCREEN TIME PER HOUR" : "SCREEN TIME PER DAY");
+    const hb = sel && sel.h != null ? mon.bars.find(b => b.h === sel.h) : null, db = sel && sel.d ? mon.dbars.find(b => b.d === sel.d) : null;
+    setTxt("mon-sel", hb ? hhmm(hb.h) + "\u2013" + hhmm(hb.h + 3600) + (hb.has ? " \u2022 " + (hb.p >= 0 ? hb.p + " %" : "--") + (hb.c ? " \u2022 CHARGED" : "") + (hb.d ? " \u2022 USED " + hb.d + " %" : "") : " \u2022 NOTHING LOGGED")
+      : db ? dayName(db.d) + (db.has ? " \u2022 USED " + db.u + " %" : " \u2022 NOTHING LOGGED")
+      : S ? "SESSION SELECTED" : day ? "TAP A BAR TO SEE ITS CHARGE SESSION" : "TAP A DAY FOR ITS TOTALS");
+    const b2 = hb || db;
+    setTxt("mon-act-sel", b2 && b2.has ? "ON " + fmtDur(b2.on) + " \u2022 OFF " + fmtDur(b2.off) : "TOTAL \u2022 ON " + fmtDur((day ? mon.day : mon.wk).on) + " \u2022 OFF " + fmtDur((day ? mon.day : mon.wk).off));
+  }
+
+  function sessionPanel(S) {
+    const box = $("mon-session"); box.classList.toggle("hidden", !S);
+    if (!S) return;
+    const charging = S.st === "charging", open = S.st === "discharging", none = S.src === "none", noMa = !(S.ma >= 0);
+    const rows = [["CHARGING START", S.ns ? "NOT LOGGED" : hhmm(S.start) + " \u2022 " + dayName(S.start)]];
+    if (!S.ns) rows.push(["START LEVEL", S.start_cap + " %"]);
+    if (charging) rows.push(["LEVEL NOW", S.end_cap + " %"], ["CHARGING FOR", fmtDur(S.sec)]);
+    else {
+      const r = rateOf(S.used, S.sec);
+      rows.push([S.ns ? "ON BATTERY FROM" : "UNPLUGGED", hhmm(S.unplug) + " \u2022 " + S.unplug_cap + " %"],
+        open ? ["LEVEL NOW", S.end_cap + " %"] : ["NEXT CHARGE", (S.end ? hhmm(S.end) : "--") + " \u2022 " + S.end_cap + " %"],
+        ["TIME ON BATTERY", fmtDur(S.sec)], ["BATTERY USED", S.used + " %" + (r !== "--" ? " \u2022 " + r + " %/H" : "")],
+        ["SCREEN ON", none ? "--" : fmtDur(S.on), 1], ["SCREEN OFF", none ? "--" : fmtDur(S.off)], ["AVG CURRENT", maTxt(S.ma)]);
+    }
+    const note = charging ? "CHARGING NOW \u2022 SCREEN TIME AND CURRENT START COUNTING WHEN YOU UNPLUG"
+      : none ? "NO LOG IS LEFT FOR THIS PERIOD"
+      : S.gap >= 300 ? fmtDur(S.gap) + " NOT LOGGED (PHONE OFF, RESTARTING, OR LOGGER STOPPED)"
+      : S.src === "hour" ? "SCREEN TIME REBUILT FROM HOUR TOTALS"
+      : open && noMa ? "LIVE \u2022 CURRENT IS BEING MEASURED"
+      : (open ? "LIVE \u2022 " : "") + "CHARGING IS NOT INCLUDED";
+    setHTML(box, rows.map(([k, v, red]) => `<div class="bm-row"><span class="bm-k">${k}</span><span class="bm-v${red ? " red" : ""}">${v}</span></div>`).join("") +
+      `<div class="bm-foot"><span class="bm-empty">${note}</span><button class="bm-btn" onclick="clearSel()">CLOSE</button></div>`);
+  }
+
+  function headSession() {
+    if (!mon) return null; const cur = sessBy(mon.cur), done = mon.cs.filter(s => s.st === "completed" && s.sec >= 1800);
+    return cur && cur.st === "discharging" && cur.sec >= 900 && cur.used >= 1 ? cur : done[done.length - 1] || null;
+  }
+  function renderDrain() {
+    if (!mon || !$("tab-drain").classList.contains("active")) return;
+    whenCalm("drain", () => {
+      const cur = sessBy(mon.cur), live = cur && cur.st === "discharging", chg = cur && cur.st === "charging";
+      if (sel && sel.sid && !sel.h && !sessBy(sel.sid)) sel = null;
+      // headline: this discharge once it is long enough to mean something, else the last finished one
+      const H = headSession();
+      setTxt("dr-rate", H ? rateOf(H.used, H.sec) : "--");
+      setTxt("dr-since", H && H === cur ? "SINCE " + hhmm(H.unplug) + " \u2022 " + H.unplug_cap + "\u2192" + H.end_cap + " %"
+        : H ? "LAST SESSION \u2022 " + H.unplug_cap + "\u2192" + H.end_cap + " %" : live ? "MEASURING SINCE " + hhmm(cur.unplug) : "STARTS AT UNPLUG");
+      const ago = mon.lc[0] > 0 ? mon.ts - mon.lc[0] : -1;
+      setTxt("mon-lc", chg ? mon.cap : ago >= 0 ? mon.lc[1] : "--");
+      setTxt("mon-lc-l", chg ? "% CHARGING" : "% LAST CHARGED");
+      setTxt("mon-lc-t", chg ? "SINCE " + hhmm(cur.start) + " \u2022 FROM " + cur.start_cap + " %" : ago < 0 ? "NO CHARGE LOGGED YET" : ago < 90 ? "JUST NOW" : fmtDur(ago) + " AGO");
+      const dead = mon.log && latestData && Number(latestData.daemon_alive) !== 1;
+      setTxt("mon-pill", !mon.log ? "LOGGING IS OFF" : dead ? "LOGGER STARTING" : chg ? "CHARGING" : "LIVE");
+      setCls($("mon-pill"), !mon.log || dead ? "tag-pill live-red" : "tag-pill");
+      ["day", "wk"].forEach(r => $("mon-r-" + r).classList.toggle("active", r === monRange));
+      drawCharts();
+
+      const S = picked(); sessionPanel(S);
+      const db = sel && sel.d ? mon.dbars.find(b => b.d === sel.d) : null, hb = sel && sel.h != null && !S ? mon.bars.find(b => b.h === sel.h) : null;
+      const T = S ? (S.st === "charging" || S.src === "none" ? null : S) : db || hb || (monRange === "day" ? mon.day : mon.wk);
+      const lbl = S ? (S.st === "charging" ? "STARTS AT UNPLUG" : S.src === "none" ? "NO LOG LEFT" : "THIS SESSION") : db ? dayName(db.d) : hb ? "THIS HOUR" : monRange === "day" ? "TODAY" : "LAST 7 DAYS";
+      setTxt("dr-on", T ? fmtDur(T.on) : "--"); setTxt("dr-off", T ? fmtDur(T.off) : "--");
+      setTxt("dr-ma", T ? maTxt(T.ma) : "-- mA"); setTxt("dr-temp", T ? degTxt(T.t == null ? -99 : T.t) : "-- \u00B0C");
+      ["dr-on-s", "dr-off-s", "dr-ma-s", "dr-temp-s"].forEach(id => setTxt(id, lbl));
+
+      const L = mon.cs.filter(s => s.st !== "completed" || s.sec >= 600).slice(-25).reverse();
+      const dayLbl = t => { const d = new Date(t * 1000).toDateString(); return d === new Date().toDateString() ? "TODAY" : d === new Date(Date.now() - 864e5).toDateString() ? "YESTERDAY" : dayName(t); };
+      setHTML($("dr-list"), L.length ? L.map(s => {
+        const c = s.st === "charging", act = s.st !== "completed";
+        return `<div class="hist-item pick${act ? " live" : ""}${sel && sel.sid === s.id ? " on" : ""}" data-sid="${s.id}"><div><div><strong>${c ? s.start_cap + "\u2192" + s.end_cap + "% CHARGING" : s.unplug_cap + "\u2192" + s.end_cap + "%"}</strong>${c ? "" : " (\u2212" + s.used + "%)"}</div>
+          <div class="hist-meta">${dayLbl(c ? s.start : s.unplug)} ${hhmm(c ? s.start : s.unplug)} \u2022 ${fmtDur(s.sec)}</div></div>
+          <div><div class="hist-score">${c ? "LIVE" : rateOf(s.used, s.sec) + "/H"}</div><div class="hist-meta">${c || s.src === "none" ? "" : "ON " + fmtDur(s.on) + (s.ma >= 0 ? " \u2022 " + Math.round(s.ma) + " mA" : "")}</div></div></div>`;
+      }).join("") : `<div class="hist-item" style="justify-content:center;color:var(--fg-muted);">${mon.log ? "The first session starts now. Sessions of 10 min or more are listed." : "Turn on Drain log in SETTINGS to record sessions."}</div>`);
     });
-  })();
+  }
+  ["mon-chart", "mon-act-chart"].forEach(id => $(id).addEventListener("click", e => {
+    const el = $(id), r = el.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * 340, n = el._n || 24;
+    if (vx < 2 || vx > 306) return;
+    pickBar(Math.max(0, Math.min(n - 1, Math.floor((vx - CH.L) / ((CH.R - CH.L) / n)))));
+  }));
+  $("dr-list").addEventListener("click", e => { const it = e.target.closest("[data-sid]"); if (it) pickSession(Number(it.dataset.sid)); });
+
+  /* A second tap within 3 s confirms: these buttons delete history for good. */
+  function confirmTap(btn, label, fn) {
+    if (btn._armed) { clearTimeout(btn._armed); btn._armed = 0; btn.classList.remove("armed"); label.textContent = btn._txt; fn(); return; }
+    btn._txt = label.textContent; label.textContent = say("TAP AGAIN TO DELETE"); btn.classList.add("armed");
+    btn._armed = setTimeout(() => { btn._armed = 0; btn.classList.remove("armed"); label.textContent = btn._txt; }, 3000);
+  }
+  function clearDrain(btn) {
+    confirmTap(btn, btn, async () => {
+      try { await Bridge.run("touch /data/adb/oplus_batt_pro/drain.reset; echo OK"); toast("DRAIN HISTORY CLEARED"); sel = null; setTimeout(() => loadDrain(true), 6500); }
+      catch (err) { toast("CLEAR FAILED: " + err.message); }
+    });
+  }
 
   /* ---- APPS : who drains the battery / who is used most (apps.json, rebuilt by the daemon every 15 min) ---- */
   const APP_NAMES = {
@@ -1666,28 +1878,42 @@
     const w = (seg.length ? seg.slice(-2) : r.p.split(".").slice(-1)).join(" ").replace(/[_-]/g, " ");
     return w.replace(/\b\w/g, c => c.toUpperCase());
   }
-  let apData = null, apMetric = localStorage.getItem("pwr_ap_metric") === "time" ? "time" : "bat";
+  let apData = null, apMetricSaved = lsGet("pwr_ap_metric", "bat") === "time" ? "time" : "bat", apMetric = apMetricSaved;
   let apRange = ["chg", "h24", "day", "week", "month"].includes(localStorage.getItem("pwr_ap_range")) ? localStorage.getItem("pwr_ap_range") : "day";
-  let appsBusy = false;
+  let appsBusy = false, appsAt = 0, appsBuiltAt = 0, appsFullKick = 0;
+  // Rebuild apps.json from the saved logs (fast, no dumpsys)
+  async function rebuildAppsCache() {
+    if (!Bridge.present() || Date.now() - appsBuiltAt < 5000) return;
+    appsBuiltAt = Date.now();
+    try { await Bridge.run(inBin("apps_stats.sh", "sh @ build >/dev/null 2>&1") + "; echo OK", 15000); } catch (e) {}
+  }
+  // Fresh batterystats snapshot in the background (niced + lock-protected), at most every 10 min
+  async function kickAppsFull() {
+    if (!Bridge.present() || Date.now() - appsFullKick < 600000) return;
+    appsFullKick = Date.now();
+    try { await Bridge.run(inBackground("apps_stats.sh", latestData && latestData.status === "Charging" ? "1" : "0")); } catch (e) {}
+  }
   async function loadApps() {
     if (appsBusy) return; appsBusy = true;
     try {
       let txt = "";
       try { const r = await fetch("apps.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
-      if (!txt || txt.indexOf("{") < 0) { try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/apps.json 2>/dev/null")); } catch (e) {} }
+      if (txt.indexOf("{") < 0 && Bridge.present()) txt = await Bridge.run("cat /data/adb/oplus_batt_pro/apps.json 2>/dev/null");
       const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
-      if (i >= 0 && j > i) { apData = JSON.parse(txt.slice(i, j + 1)); }
+      if (i >= 0 && j > i) { apData = JSON.parse(txt.slice(i, j + 1)); appsAt = Date.now(); }
+      else kickAppsFull();
     } catch (e) {}
     appsBusy = false; renderApps();
   }
-  function setApMetric(m) { apMetric = m; localStorage.setItem("pwr_ap_metric", m); renderApps(); }
-  function setApRange(r) { apRange = r; localStorage.setItem("pwr_ap_range", r); apHour = null; monSel = null; renderMonitor(); renderApps(); }
-  function renderApps() {
-    const box = document.getElementById("ap-list"); if (!box) return;
+  function setApMetric(m) { apMetric = apMetricSaved = m; lsSet("pwr_ap_metric", m); if (m === "time") apHour = null; renderApps(); }
+  function setApRange(r) { apRange = r; apHour = null; lsSet("pwr_ap_range", r); renderApps(); }
+  function renderApps() { if (curTab() === "drain") whenCalm("apps", drawApps); }
+  function drawApps() {
+    const box = $("ap-list");
     ["bat", "time"].forEach(m => document.getElementById("ap-m-" + m).classList.toggle("active", m === apMetric));
     ["chg", "h24", "day", "week", "month"].forEach(r => document.getElementById("ap-r-" + r).classList.toggle("active", r === apRange && !apHour));
-    const note = document.getElementById("ap-note"), empty = t => { box.innerHTML = `<div class="hist-item" style="justify-content:center;color:var(--fg-muted);text-align:center;">${t}</div>`; };
-    if (!apData) { empty("COLLECTING... the first app snapshot lands about a minute after the daemon starts"); note.textContent = ""; return; }
+    const note = document.getElementById("ap-note"), empty = t => setHTML(box, `<div class="hist-item" style="justify-content:center;color:var(--fg-muted);text-align:center;">${t}</div>`);
+    if (!apData) { empty("COLLECTING... the first app snapshot takes a few minutes"); note.textContent = ""; return; }
     const fmtDay = t => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase() + " " + new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     let rows = [], tot = 0, val, sub;
     if (apMetric === "bat") {
@@ -1696,22 +1922,22 @@
       rows = R.rows || []; tot = Number(R.tot) || 0;
       val = r => (tot > 0 ? (100 * r.m / tot).toFixed(1) : "0.0") + "%"; sub = r => est ? "\u2212" + r.m.toFixed(1) + "% BATT" : Math.round(r.m) + " mAh";
       const hh = t => String(new Date(t * 1000).getHours()).padStart(2, "0");
-      note.textContent = apHour ? "HOUR " + hh(apHour) + ":00\u2013" + String((Number(hh(apHour)) + 1) % 24).padStart(2, "0") + ":00 \u2022 " + (est ? "ESTIMATE FROM REAL DRAIN + APP SCREEN TIME" : "ANDROID'S POWER MODEL")
+      note.textContent = say(apHour ? "HOUR " + hh(apHour) + ":00\u2013" + String((Number(hh(apHour)) + 1) % 24).padStart(2, "0") + ":00 \u2022 " + (est ? "ESTIMATE FROM REAL DRAIN + APP SCREEN TIME" : "ANDROID'S POWER MODEL")
         : est ? (apRange === "chg" ? "SINCE LAST UNPLUG" : "ESTIMATE") + " \u2022 real battery drop shared by app screen time \u2022 " + (Number(apData.first) > 0 ? "logging since " + fmtDay(apData.first) : "logging just started") + " \u2022 unplugged use only"
         : apRange === "chg" ? "SINCE LAST CHARGE \u2022 Android's own power estimate, system apps included"
-        : "ESTIMATE FROM ANDROID'S POWER MODEL \u2022 " + (Number(apData.first) > 0 ? "logging since " + fmtDay(apData.first) : "logging just started") + " \u2022 unplugged use only";
-      if (!rows.length) { empty(Number(apData.ok) === 0 ? "Android gave no per-app power data and usage stats are unavailable.<br>A sample was saved to /data/adb/oplus_batt_pro/appdbg.txt" : apHour ? "No per-app data logged for that hour yet" : est ? "COLLECTING... apps appear after the first 1 % of battery drop" : "COLLECTING... this range fills in as the log runs (every 15 min)"); return; }
+        : "ESTIMATE FROM ANDROID'S POWER MODEL \u2022 " + (Number(apData.first) > 0 ? "logging since " + fmtDay(apData.first) : "logging just started") + " \u2022 unplugged use only");
+      if (!rows.length) { empty(Number(apData.ok) === 0 ? "Android gave no per-app power data and usage stats are unavailable.<br>A sample was saved to /data/adb/oplus_batt_pro/appdbg.txt" : apHour ? "No per-app data logged for that hour yet" : est ? "COLLECTING... apps appear after the first 1 % of battery drop" : "COLLECTING... this range fills in as the log runs"); return; }
     } else {
       const k = (apRange === "week" || apRange === "month") ? apRange : "day";
       rows = ((apData.use && apData.use[k]) || []).map(x => ({ p: x.p, s: x.s, u: -1, k: x.p, m: x.t }));
       tot = 0;
       const dur = s => { const m = Math.round(s / 60); return m < 1 ? Math.round(s) + "s" : m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
       val = r => dur(r.m); sub = r => "";
-      note.textContent = "SYSTEM USAGE STATS \u2022 " + (k === "day" ? "TODAY" : k === "week" ? "THIS WEEK" : "THIS MONTH") + (apRange === "chg" || apRange === "h24" ? " (CHARGE / 24H use today)" : "") + " \u2022 time on screen";
+      note.textContent = say("SYSTEM USAGE STATS \u2022 " + (k === "day" ? "TODAY" : k === "week" ? "THIS WEEK" : "THIS MONTH") + (apRange === "chg" || apRange === "h24" ? " (CHARGE / 24H use today)" : "") + " \u2022 time on screen");
       if (!rows.length) { empty("No screen-time data from the system yet"); return; }
     }
     const top = Math.max(...rows.map(r => r.m), 0.0001);
-    box.innerHTML = rows.slice(0, 12).map((r, i) => {
+    setHTML(box, rows.slice(0, 12).map((r, i) => {
       const w = Math.max(3, Math.round(100 * r.m / top)), col = i === 0 ? "var(--signal-red)" : "var(--fg)";
       return `<div class="hist-item" style="flex-direction:column;align-items:stretch;gap:7px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -1719,181 +1945,98 @@
             <div class="hist-meta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.p || ("uid " + (r.u >= 0 ? r.u : r.k))}</div></div>
           <div style="text-align:right;flex-shrink:0;"><div class="hist-score">${val(r)}</div>${sub(r) ? `<div class="hist-meta">${sub(r)}</div>` : ""}</div></div>
         <div style="height:8px;width:${w}%;background:radial-gradient(circle at 4px 4px, ${col} 2.3px, transparent 2.8px) 0 0 / 8px 8px repeat-x;"></div></div>`;
-    }).join("");
-  }
-  renderApps();
-
-  async function clearDrain() {
-    try { await execKsuCommand("touch /data/adb/oplus_batt_pro/drain.reset; echo OK"); toast("DRAIN LOG CLEARED"); }
-    catch (err) { toast("CLEAR FAILED: " + (err && err.message ? err.message : err)); }
-    const box = document.getElementById("dr-list"); box._key = ""; setTimeout(loadDrain, 1500);
+    }).join(""), true);
   }
 
   function toast(msg) {
     const el = document.getElementById("toast");
-    el.textContent = msg;
+    el.textContent = say(msg);
     el.classList.add("show");
     clearTimeout(window._toastT);
     window._toastT = setTimeout(() => el.classList.remove("show"), 2400);
   }
 
   /* ==========================================================================
-     UNIVERSAL KERNELSU / KSU-NEXT / SUKISU / APATCH / WEBUI-X ROOT BRIDGE
-     Single-line POSIX shell command with multi-path discovery + sysfs fallback
+     ROOT BRIDGE  (KernelSU / KSU-Next / SukiSU / APatch / WebUI-X / MMRL)
+     Managers expose different `ksu.exec` overloads. Which one works is found ONCE with a
+     harmless echo; every command then runs exactly one time through it. (Before v5.2.0 each
+     command was retried through all of them, so a slow one ran up to three times and the last
+     try froze the page.)
+       a3   ksu.exec(cmd, optionsJson, callbackName)   <- documented API
+       a2   ksu.exec(cmd, callbackName)
+       sync ksu.exec(cmd) -> stdout                    (blocks the page: last resort)
      ========================================================================== */
   const MODID = "coloros_wm_dpi";
-  const CMD_GET_STATS =
-    'D=/data/adb/oplus_batt_pro; E=""; ' +
-    'for s in /data/adb/modules/' + MODID + '/bin/get_stats.sh /data/adb/modules_update/' + MODID + '/bin/get_stats.sh "$D/bin/get_stats.sh"; do ' +
-    '[ -f "$s" ] || continue; O=$(sh "$s" 2>&1); ' +
-    'case "$O" in *\'"capacity"\'*) printf "%s\\n" "$O"; exit 0;; esac; E="$s: $O"; done; ' +
-    'echo "OPLUS_BMS_ERROR: ${E:-get_stats.sh not found}"; exit 1';
+  const BIN_DIRS = "/data/adb/modules/" + MODID + "/bin /data/adb/oplus_batt_pro/bin";
+  const inBin = (file, run) => 'for d in ' + BIN_DIRS + '; do [ -f "$d/' + file + '" ] && { ' + run.replace("@", '"$d/' + file + '"') + '; break; }; done';
+  const CMD_GET_STATS = inBin("get_stats.sh", "sh @ 2>&1");
+  const CMD_DRAIN = inBin("drain_stats.sh", "sh @ 2>&1");
+  const inBackground = (file, args) => inBin(file, "( nice -n 19 sh @ " + args + " >/dev/null 2>&1 & )") + "; echo OK";
 
-  const CMD_START_DAEMON =
-    'for d in /data/adb/modules/' + MODID + '/bin /data/adb/modules_update/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
-    '[ -f "$d/start_daemon.sh" ] && { sh "$d/start_daemon.sh" >/dev/null 2>&1; break; }; done; echo OK';
-
-  const CMD_RESET =
-    'for s in /data/adb/oplus_batt_pro/bin/reset_calib.sh /data/adb/modules/' + MODID + '/bin/reset_calib.sh; do ' +
-    '[ -f "$s" ] && { sh "$s" && exit 0; }; done; ' +
-    'rm -f /data/adb/oplus_batt_pro/session_state.env /data/adb/oplus_batt_pro/history.jsonl /data/adb/oplus_batt_pro/live_stats.json; echo OK';
-
-  function waitForBridge(maxWaitMs = 3000) {
-    return new Promise(resolve => {
-      const started = Date.now();
-      const check = () => {
-        const bridge = window.ksu;
-        if (bridge && typeof bridge.exec === "function") return resolve(true);
-        if (Date.now() - started >= maxWaitMs) return resolve(false);
-        setTimeout(check, 100);
-      };
-      check();
-    });
-  }
-
-  /* ---- Transports -------------------------------------------------------------------
-     Different managers (KernelSU, KernelSU-Next, SukiSU, APatch, WebUI-X, MMRL) expose
-     slightly different `ksu.exec` overloads, so every one is tried and the first that
-     returns valid telemetry is remembered.
-       async3 : ksu.exec(cmd, optionsJson, callbackName)   <- documented API
-       async2 : ksu.exec(cmd, callbackName)
-       sync   : ksu.exec(cmd) -> stdout string
-       file   : fetch("live_stats.json") written by the background daemon into webroot/
-     ------------------------------------------------------------------------------- */
-  const TRANSPORT_TIMEOUT_MS = 4000;
-
-  function execViaCallback(cmd, withOptions) {
-    return new Promise((resolve, reject) => {
-      const bridge = window.ksu;
-      const cbName = "_ksu_cb_" + Date.now() + "_" + Math.floor(Math.random() * 1e6);
-      let settled = false;
-      const done = (fn, val) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
-        fn(val);
-      };
-      const timer = setTimeout(() => done(reject, new Error("callback timed out")), TRANSPORT_TIMEOUT_MS);
-      window[cbName] = (errno, stdout, stderr) => {
-        // Some forks pass a single object instead of (errno, stdout, stderr)
-        if (errno && typeof errno === "object") {
-          stderr = errno.stderr; stdout = errno.stdout; errno = errno.errno;
-        }
-        const out = String(stdout == null ? "" : stdout);
-        if (out.trim()) return done(resolve, out);
-        done(reject, new Error("exit " + errno + ", empty stdout" + (stderr ? ": " + String(stderr).trim().slice(0, 160) : "")));
-      };
-      try {
-        if (withOptions) bridge.exec(cmd, "{}", cbName);
-        else bridge.exec(cmd, cbName);
-      } catch (err) {
-        done(reject, err instanceof Error ? err : new Error(String(err)));
+  const Bridge = (() => {
+    let mode = null, finding = null, seq = 0, slow = 0;
+    const present = () => !!(window.ksu && typeof window.ksu.exec === "function");
+    function call(m, cmd, ms) {
+      if (m === "sync") return new Promise((ok, no) => {
+        try { Promise.resolve(window.ksu.exec(cmd)).then(r => ok(String(typeof r === "string" ? r : (r && r.stdout) || "")), no); } catch (e) { no(e); }
+      });
+      return new Promise((ok, no) => {
+        const cb = "_pd_cb_" + (++seq);
+        const end = (f, v) => { clearTimeout(t); delete window[cb]; f(v); };
+        const t = setTimeout(() => { const e = new Error("no answer in " + ms / 1000 + " s"); e.timeout = true; end(no, e); }, ms);
+        window[cb] = (code, out, err) => {
+          if (code && typeof code === "object") { err = code.stderr; out = code.stdout; code = code.errno; }
+          out = String(out == null ? "" : out);
+          if (Number(code) && !out.trim()) end(no, new Error("exit " + code + (err ? ": " + String(err).trim().slice(0, 160) : "")));
+          else end(ok, out);
+        };
+        try { if (m === "a3") window.ksu.exec(cmd, "{}", cb); else window.ksu.exec(cmd, cb); } catch (e) { end(no, e instanceof Error ? e : new Error(String(e))); }
+      });
+    }
+    async function find() {
+      const why = [];
+      for (const m of ["a3", "a2", "sync"]) {
+        try { const o = await call(m, "echo pwr_ok", m === "a3" ? 4000 : 2500); if (o.indexOf("pwr_ok") >= 0) return m; why.push(m + ": empty"); }
+        catch (e) { why.push(m + ": " + e.message); }
       }
-    });
-  }
-
-  async function execSync(cmd) {
-    const result = window.ksu.exec(cmd);
-    const resolved = (result && typeof result.then === "function") ? await result : result;
-    const out = typeof resolved === "string" ? resolved : (resolved && resolved.stdout) || "";
-    if (!String(out).trim()) throw new Error("empty output");
-    return String(out);
-  }
-
-  async function execFile() {
-    const res = await fetch("live_stats.json?t=" + Date.now(), { cache: "no-store" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return await res.text();
-  }
-
-  const TRANSPORTS = [
-    { name: "async3", needsBridge: true,  run: cmd => execViaCallback(cmd, true) },
-    { name: "async2", needsBridge: true,  run: cmd => execViaCallback(cmd, false) },
-    { name: "sync",   needsBridge: true,  run: cmd => execSync(cmd) },
-    { name: "file",   needsBridge: false, run: () => execFile() }
-  ];
-  let preferredTransport = null;
-  let activeTransport = "";
+      throw new Error("no root shell (" + why.join(" | ") + ")");
+    }
+    async function run(cmd, ms) {
+      if (!present()) throw new Error("open this page from the root manager");
+      if (!mode) { if (!finding) finding = find().finally(() => { finding = null; }); mode = await finding; }
+      try { const o = await call(mode, cmd, ms || 8000); slow = 0; return o; }
+      catch (e) { if (e.timeout && ++slow >= 3) { slow = 0; mode = null; } throw e; }      // manager restarted: look again next time
+    }
+    function wait(ms) {
+      return new Promise(ok => { const t0 = Date.now(); (function look() { if (present() || Date.now() - t0 >= ms) ok(present()); else setTimeout(look, 50); })(); });
+    }
+    return { present, run, wait, get mode() { return mode; } };
+  })();
+  const execKsuCommand = (cmd, ms) => Bridge.run(cmd, ms);
 
   function parseStats(raw) {
-    const text = String(raw || "");
-    const s = text.indexOf("{"), e = text.lastIndexOf("}");
-    if (s < 0 || e < s) throw new Error("no JSON in output: " + JSON.stringify(text.trim().slice(0, 160)));
-    let data;
-    try { data = JSON.parse(text.slice(s, e + 1)); }
-    catch (err) { throw new Error("bad JSON: " + err.message); }
-    if (!Object.prototype.hasOwnProperty.call(data, "capacity")) throw new Error("JSON missing capacity");
+    const text = String(raw || ""), s = text.indexOf("{"), e = text.lastIndexOf("}");
+    if (s < 0 || e < s) throw new Error("no data: " + text.trim().slice(0, 160));
+    const data = JSON.parse(text.slice(s, e + 1));
+    if (!("capacity" in data)) throw new Error("incomplete data");
     return data;
   }
-
   async function fetchStats() {
-    const hasBridge = !!(window.ksu && typeof window.ksu.exec === "function");
-    const order = TRANSPORTS.filter(t => hasBridge || !t.needsBridge);
-    if (preferredTransport) {
-      const i = order.findIndex(t => t.name === preferredTransport);
-      if (i > 0) order.unshift(order.splice(i, 1)[0]);
-    }
-    const errors = [];
-    if (!hasBridge) errors.push("ksu bridge unavailable (open from the root manager, not a browser)");
-    for (const t of order) {
-      try {
-        const raw = await t.run(CMD_GET_STATS);
-        const data = parseStats(raw);
-        if (t.name === "file") {
-          const age = Math.floor(Date.now() / 1000) - Number(data.ts || 0);
-          if (data.ts && age > 30) throw new Error("snapshot is " + age + "s old (daemon stopped?)");
-        }
-        preferredTransport = t.name;
-        activeTransport = t.name;
-        return data;
-      } catch (err) {
-        errors.push(t.name + ": " + (err && err.message ? err.message : err));
-        if (preferredTransport === t.name) preferredTransport = null;
-      }
-    }
-    throw new Error(errors.join(" | "));
-  }
-
-  async function execKsuCommand(cmd) {
-    const hasBridge = !!(window.ksu && typeof window.ksu.exec === "function");
-    if (!hasBridge) throw new Error("KernelSU WebUI bridge unavailable. Open this page from the root manager.");
-    const errors = [];
-    for (const t of TRANSPORTS.filter(t => t.needsBridge)) {
-      try { return await t.run(cmd); }
-      catch (err) { errors.push(t.name + ": " + (err && err.message ? err.message : err)); }
-    }
-    throw new Error(errors.join(" | "));
+    let why;
+    try { return parseStats(await Bridge.run(CMD_GET_STATS)); } catch (e) { why = e; }
+    try {                                                    // no root shell: the logger's stored snapshot
+      const r = await fetch("live_stats.json?t=" + Date.now(), { cache: "no-store" });
+      if (r.ok) { const d = parseStats(await r.text()); if (Date.now() / 1000 - Number(d.ts || 0) < 900) return d; }
+    } catch (e) {}
+    throw why;
   }
 
   let lastDaemonKick = 0;
   function ensureDaemon() {
-    const now = Date.now();
-    if (now - lastDaemonKick < 30000) return;
-    lastDaemonKick = now;
-    execKsuCommand(CMD_START_DAEMON).catch(() => {});
+    if (Date.now() - lastDaemonKick < 30000) return;
+    lastDaemonKick = Date.now();
+    Bridge.run(inBin("start_daemon.sh", "sh @ >/dev/null 2>&1") + "; echo OK").catch(() => {});
   }
-
 
   /* Hero number = the Action screen "run process", ported 1:1:
        SCAN   random digits + comet sweep      (24+ frames @ 90 ms, waits for the real read)
@@ -1952,6 +2095,13 @@
 
     const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
     let chars = heroBuild(el, heroState.target || HERO_PLACEHOLDER);
+    if (isGlass()) {                                       // glass counts up smoothly; the dot scan belongs to the dot-matrix design
+      for (let i = 0; i < 110 && !heroState.target; i++) await sleep(50);
+      const end = parseFloat(heroState.target), t0 = performance.now(), D = reduce ? 1 : 900; heroState.played = true;
+      await new Promise(ok => { const f = () => { const k = Math.min(1, (performance.now() - t0) / D), v = k >= 1 || !(end > 0) ? heroState.target || HERO_PLACEHOLDER : (end * (1 - Math.pow(1 - k, 4))).toFixed(2).padStart(5, "0") + "%";
+        heroPaint(el, (el._spans.length === v.length ? v.split("") : heroBuild(el, v)).map(t => ({ t }))); if (k < 1 && isGlass()) requestAnimationFrame(f); else ok(); }; f(); });
+      heroState.playing = false; return;
+    }
     if (reduce) {
       heroPaint(el, chars.map(t => ({ t })));
       heroState.played = true; heroState.playing = false; return;
@@ -2064,79 +2214,53 @@
 
   /* ---- Settings (persisted by the root shell into /data/adb/oplus_batt_pro/config.env) ---- */
   const CONFIG_RULES = {
+    HEALTH_MODE: v => /^(auto|bms|real)$/.test(v),
     DUAL_MODE:   v => /^(auto|on|off)$/.test(v),
     TEMP_OFFSET: v => /^-?\d{1,2}(\.\d)?$/.test(v) && Math.abs(Number(v)) <= 15,
     DESIGN_MAH:  v => /^\d{1,5}$/.test(v) && (Number(v) === 0 || (Number(v) >= 1000 && Number(v) <= 20000)),
     VIBRATE:     v => /^[01]$/.test(v),
     SOUND:       v => /^[01]$/.test(v),
     DRAINLOG:    v => /^[01]$/.test(v),
-    CHG_LIMIT_ON: v => /^[01]$/.test(v),
-    CHG_LIMIT:   v => /^\d{2,3}$/.test(v) && Number(v) >= 60 && Number(v) <= 100
+    APPSTATS:    v => /^[01]$/.test(v),
+    UI:          v => /^(original|glass)$/.test(v),
+    GLASS:       v => /^\d{1,3}(,\d{1,3}){5}$/.test(v)
   };
+  let diagOpen = false;
+  let cfgChain = Promise.resolve();
+  const escHtml = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  const fmtEta = sec => { const s = Math.max(0, Math.round(Number(sec) || 0)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h > 0 ? h + "h " + String(m).padStart(2, "0") + "m" : Math.max(1, m) + "m"; };
 
-  /* ---- Charging limit: config.env holds CHG_LIMIT_ON / CHG_LIMIT, the daemon enforces it and reports in chglimit.json ---- */
-  let lim = { on: 0, limit: 80, held: 0, node: "", fixes: 0, nonode: 0, unv: 0, why: "" };
-  function renderLimit() {
-    const r = document.getElementById("lim-range"); if (!r) return;
-    document.getElementById("lim-on").classList.toggle("active", !!lim.on);
-    document.getElementById("lim-off").classList.toggle("active", !lim.on);
-    if (document.activeElement !== r) r.value = lim.limit;
-    setTxt("lim-val", r.value + " %");
-    const L = Number(r.value);
-    setTxt("set-lim-note", !lim.on ? "OFF \u2022 the phone's own limit applies"
-      : lim.held ? "HOLDING AT " + L + " % \u2022 via " + (lim.node || "charge control") + (lim.unv ? " \u2022 UNVERIFIED, TAP TO COPY DIAG" : "")
-      : lim.nonode ? (lim.why === "none" ? "NO WRITABLE CHARGE-CONTROL FILE ON THIS PHONE" : "EVERY CHARGE-CONTROL WRITE WAS REFUSED") + " \u2022 TAP HERE TO COPY DIAGNOSTICS"
-      : "ACTIVE \u2022 stops at " + L + " %, resumes at " + (L - 2) + " %" + (lim.fixes ? " \u2022 FIXED " + lim.fixes + " EARLY STOP" + (lim.fixes > 1 ? "S" : "") : ""));
+  function toggleDiag() {
+    diagOpen = !diagOpen;
+    const box = document.getElementById("diag-box");
+    if (box) box.classList.toggle("hidden", !diagOpen);
+    setTxt("diag-pill", diagOpen ? "HIDE" : "SHOW");
+    if (diagOpen && latestData) renderDiag(latestData);
   }
-  async function loadLimit() {
-    try {
-      let txt = "";
-      try { const r = await fetch("chglimit.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) txt = await r.text(); } catch (e) {}
-      if (!txt || txt.indexOf("{") < 0) { try { txt = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/chglimit.json 2>/dev/null")); } catch (e) {} }
-      const i = txt.indexOf("{"), j = txt.lastIndexOf("}");
-      if (i >= 0 && j > i) { const d = JSON.parse(txt.slice(i, j + 1)); lim = { on: d.on ? 1 : 0, limit: d.limit || 80, held: d.held, node: d.node || "", fixes: d.fixes || 0, nonode: d.nonode, unv: d.unv || 0, why: d.why || "" }; }
-    } catch (e) {}
-    renderLimit();
-  }
-  async function setLimitOn(v) {
-    const r = document.getElementById("lim-range"); lim.on = v; if (v) lim.limit = Number(r.value); renderLimit();
-    if (v) await setConfig("CHG_LIMIT", r.value);
-    if (!(await setConfig("CHG_LIMIT_ON", v))) loadLimit();
-  }
-  (function () {
-    const r = document.getElementById("lim-range"); if (!r) return;
-    r.addEventListener("input", () => { setTxt("lim-val", r.value + " %"); if (lim.on) setTxt("set-lim-note", "ACTIVE \u2022 stops at " + r.value + " %, resumes at " + (Number(r.value) - 2) + " %"); });
-    r.addEventListener("change", async () => { lim.limit = Number(r.value); await setConfig("CHG_LIMIT", r.value); renderLimit(); });
-    setTimeout(loadLimit, 900);
-    setInterval(() => { if (!document.hidden && document.getElementById("tab-all").classList.contains("active")) loadLimit(); }, 10000);
-  })();
 
-  async function copyLimitDiag() {
-    toast("COLLECTING CHARGE-LIMIT DIAGNOSTICS...");
-    const cmd = 'd=/data/adb/modules/' + MODID + '/bin; [ -f "$d/chglimit.sh" ] || d=/data/adb/oplus_batt_pro/bin; sh "$d/chglimit.sh" diag 2>&1';
-    try {
-      const out = String(await execKsuCommand(cmd)).trim();
-      let ok = false;
-      try { await navigator.clipboard.writeText(out); ok = true; } catch (e) {}
-      if (!ok) {
-        try {
-          const ta = document.createElement("textarea"); ta.value = out; ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
-          document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove();
-        } catch (e) {}
-      }
-      toast(ok ? "DIAGNOSTICS COPIED (" + out.split("\n").length + " LINES)" : "COPY BLOCKED - OPEN chglimit.txt IN /data/adb/oplus_batt_pro");
-    } catch (err) {
-      toast("DIAG FAILED: " + (err && err.message ? err.message : err));
-    }
+  function renderDiag(d) {
+    const box = document.getElementById("diag-box"); if (!box) return;
+    const dg = d.diag || {};
+    box.innerHTML = [
+      `<b>CELLS:</b> ${d.is_dual_cell ? "DUAL 2S" : "SINGLE 1S"} (${escHtml(d.dual_reason || "?")}) • hw_dual=${dg.hw_dual || 0} • v_nom=${d.v_nom || 3.87}V`,
+      `<b>VOLT:</b> ${escHtml(dg.v_raw || "0")} [${escHtml(dg.v_unit || "?")}] ← ${escHtml(dg.v_path || "none")}`,
+      `<b>CURR:</b> ${escHtml(dg.c_raw || "0")} [${escHtml(dg.c_unit || "?")}] ← ${escHtml(dg.c_path || "none")}`,
+      `<b>TEMP:</b> ${escHtml(dg.t_raw || "0")} ← ${escHtml(dg.t_path || d.temp_src || "?")}`,
+      `<b>FCC:</b> ${escHtml(dg.fcc_raw || "0")} ← ${escHtml(dg.fcc_path || "none")}`,
+      `<b>DESIGN:</b> ${escHtml(dg.des_raw || "0")} (${escHtml(d.design_src || "?")}) ← ${escHtml(dg.des_path || "none")}`,
+      `<b>REM:</b> ${escHtml(dg.rm_raw || "0")} ← ${escHtml(dg.rm_path || "none")}`,
+      `<b>OEM SOH:</b> ${d.oem_soh}% (${escHtml(d.oem_soh_src || "?")}) ← ${escHtml(dg.soh_path || dg.qmax_path || "fcc fallback")}`,
+      `<b>REAL WH:</b> ${Number(d.scene_health || 0).toFixed(2)}% [${escHtml(d.real_conf || "BMS EST")}, ${d.real_sessions || 0} sess, ${d.real_span || 0}% span]`,
+      `<b>DAEMON:</b> ${d.daemon_alive ? "RUNNING" : "STOPPED"} • <b>SYNC:</b> ${escHtml(d.synced_at || "LIVE")}`
+    ].join("<br>");
   }
-  (function () { const n = document.getElementById("set-lim-note"); if (n) { n.style.cursor = "pointer"; n.addEventListener("click", copyLimitDiag); } })();
 
   async function testHaptics() {
     const cmd = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
       '[ -f "$d/haptic.sh" ] && { sh "$d/haptic.sh"; exit 0; }; done; echo NO_HAPTIC_SCRIPT';
     toast("TESTING HAPTICS...");
     try {
-      const out = String(await execKsuCommand(cmd));
+      const out = String(await execKsuCommand(cmd, 20000));
       if (out.indexOf("OK method=") >= 0) toast("HAPTICS OK (" + out.trim().split("\n").pop() + ")");
       else toast("NO VIBRATION INTERFACE ACCEPTED");
     } catch (err) {
@@ -2144,22 +2268,25 @@
     }
   }
 
-  async function setConfig(key, value) {
+  function setConfig(key, value, quiet) {
     value = String(value);
-    if (!CONFIG_RULES[key] || !CONFIG_RULES[key](value)) { toast("INVALID VALUE"); return false; }
-    const cmd = 'D=/data/adb/oplus_batt_pro; mkdir -p "$D"; touch "$D/config.env"; ' +
-      'grep -v "^' + key + '=" "$D/config.env" > "$D/config.env.tmp"; ' +
-      'echo "' + key + '=' + value + '" >> "$D/config.env.tmp"; ' +
-      'mv -f "$D/config.env.tmp" "$D/config.env" && echo OK';
-    try {
-      await execKsuCommand(cmd);
-      toast("SAVED " + key.replace("_", " ") + " = " + value.toUpperCase());
-      setTimeout(() => refreshAll(false), 60);
-      return true;
-    } catch (err) {
-      toast("SAVE FAILED: " + (err && err.message ? err.message : err));
-      return false;
-    }
+    if (!CONFIG_RULES[key] || !CONFIG_RULES[key](value)) { toast("INVALID VALUE"); return Promise.resolve(false); }
+    const task = async () => {
+      const cmd = 'D=/data/adb/oplus_batt_pro; mkdir -p "$D"; touch "$D/config.env"; ' +
+        'grep -v "^' + key + '=" "$D/config.env" > "$D/config.env.$$.tmp"; ' +
+        'echo "' + key + '=' + value + '" >> "$D/config.env.$$.tmp" && ' +
+        'mv -f "$D/config.env.$$.tmp" "$D/config.env" && echo OK';
+      try {
+        await execKsuCommand(cmd);
+        if (!quiet) { toast("SAVED " + key.replace("_", " ") + " = " + value.toUpperCase()); setTimeout(() => refreshAll(false), 60); }
+        return true;
+      } catch (err) {
+        toast("SAVE FAILED: " + (err && err.message ? err.message : err));
+        return false;
+      }
+    };
+    cfgChain = cfgChain.then(task, task);
+    return cfgChain;
   }
 
   function stepTempOffset(delta) {
@@ -2178,51 +2305,110 @@
     ["auto", "on", "off"].forEach(m =>
       document.getElementById("dual-" + m).classList.toggle("active", m === mode));
     const dual = !!Number(d.is_dual_cell);
-    document.getElementById("set-badge").textContent = mode.toUpperCase();
-    document.getElementById("set-dual-note").textContent =
-      (mode === "auto" ? "AUTO • detected " : mode === "on" ? "FORCED ON • " : "FORCED OFF • ") +
-      (dual ? "2 cells (pack W = 2 × cell)" : "1 cell");
+    setTxt("set-badge", mode.toUpperCase());
+    setTxt("set-dual-note", (mode === "auto" ? "AUTO • detected " : mode === "on" ? "FORCED ON • " : "FORCED OFF • ") +
+      (dual ? "2 cells (pack W = 2 × cell)" : "1 cell"));
     const off = Number(d.temp_offset || 0);
-    document.getElementById("set-temp-val").textContent = (off > 0 ? "+" : "") + off.toFixed(1) + " °C";
-    document.getElementById("set-temp-note").textContent =
-      "Source: " + String(d.temp_src || "?").toUpperCase() + " • raw " + (Number(d.temp_c) - off).toFixed(1) + " °C";
+    setTxt("set-temp-val", (off > 0 ? "+" : "") + off.toFixed(1) + " °C");
+    setTxt("set-temp-note", "Source: " + String(d.temp_src || "?").toUpperCase() + " • raw " + (Number(d.temp_c) - off).toFixed(1) + " °C");
     const snd = Number(d.sound) !== 0;
     Sfx.enabled = snd;
     document.getElementById("snd-on").classList.toggle("active", snd);
     document.getElementById("snd-off").classList.toggle("active", !snd);
-    document.getElementById("set-snd-note").textContent = snd ? "ON \u2022 ticks with the scan, tap once to unlock" : "OFF \u2022 silent scan";
+    setTxt("set-snd-note", snd ? "ON \u2022 ticks with the scan, tap once to unlock" : "OFF \u2022 silent scan");
     const dl = Number(d.drainlog) !== 0;
     document.getElementById("dl-on").classList.toggle("active", dl);
     document.getElementById("dl-off").classList.toggle("active", !dl);
-    document.getElementById("set-dl-note").textContent = dl ? "ON \u2022 one tiny sample a minute, no app needed" : "OFF \u2022 not logging";
+    setTxt("set-dl-note", dl ? "ON \u2022 sessions, screen time and current" : "OFF \u2022 nothing is recorded");
     const vib = Number(d.vibrate) !== 0;
     document.getElementById("vib-on").classList.toggle("active", vib);
     document.getElementById("vib-off").classList.toggle("active", !vib);
-    document.getElementById("set-vib-note").textContent =
-      vib ? "ON • taps and pulses during the run" : "OFF • silent run";
+    setTxt("set-vib-note", vib ? "ON • taps and pulses during the run" : "OFF • silent run");
+    const hm = d.health_mode || "auto";
+    ["auto", "bms", "real"].forEach(m => { const el = document.getElementById("hm-" + m); if (el) el.classList.toggle("active", m === hm); });
+    setTxt("set-hm-note", hm === "auto"
+      ? ("AUTO • " + (Number(d.real_span) >= 30 && Number(d.has_scene_data) === 1 ? "BMS capacity, REAL WH as cross-check" : "BMS capacity"))
+      : hm === "bms" ? "BMS chip FCC / Design only" : "Real integrated Wh (BMS fallback while learning)");
+    const ap = Number(d.appstats) !== 0;
+    const apOn = document.getElementById("ap-on"), apOff = document.getElementById("ap-off");
+    if (apOn) apOn.classList.toggle("active", ap);
+    if (apOff) apOff.classList.toggle("active", !ap);
     const inp = document.getElementById("set-des-input");
     if (document.activeElement !== inp) inp.value = Number(d.design_cfg) > 0 ? d.design_cfg : "";
     inp.placeholder = String(d.design_mah || "auto");
-    document.getElementById("set-des-note").textContent =
-      "Using " + d.design_mah + " mAh • " + String(d.design_src || "?").toUpperCase() +
-      (d.design_src === "default" ? " (not readable – set yours)" : "");
+    setTxt("set-des-note", "Using " + d.design_mah + " mAh • " + String(d.design_src || "?").toUpperCase() +
+      (d.design_src === "default" ? " (not readable – set yours)" : ""));
+    if (diagOpen) renderDiag(d);
   }
 
   const setCls = (el, c) => { if (el.className !== c) el.className = c; };
+
+  function renderHist(d, isCharging) {
+    const histBox = $("hist-list"), liveBox = $("hist-live");
+    const fmtDur = s => { s = Math.round(s || 0); return s < 60 ? `${s}s` : (s < 3600 ? `${Math.round(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`); };
+    const liveHtml = isCharging ? `
+      <div class="hist-item" style="border-color:var(--signal-red);">
+        <div>
+          <div><strong>LIVE: ${d.session_start_cap}%→${d.capacity}%</strong> (+${d.session_delta_cap}%)${isGlass() ? "" : " • +" + Number(d.session_wh || 0).toFixed(2) + " Wh"}</div>
+          <div class="hist-meta">ACTIVE SESSION • ${fmtDur(d.session_sec)} • peak ${Number(d.session_peak_w || 0).toFixed(0)}W / ${Number(d.session_peak_t || 0).toFixed(0)}°C</div>
+        </div>
+        <div>
+          <div class="hist-score" style="color:var(--signal-red);">${Number(d.live_edge_span || 0) >= 2 && Number(d.live_edge_health || 0) > 0 ? Number(d.live_edge_health).toFixed(1) + "%" : "LIVE"}</div>
+          <div class="hist-meta">${isGlass() ? "+" + Number(d.session_wh || 0).toFixed(2) + " Wh • " : ""}${Number(d.live_edge_span || 0) >= 2 ? d.live_edge_span + "% span" : "logging..."}</div>
+        </div>
+      </div>` : "";
+    setHTML(liveBox, liveHtml);                              // changes every 2 s while charging: must not rebuild the whole list
+    const histKey = JSON.stringify(d.history || []) + isCharging + isGlass();
+    if (histKey === histBox._key) return;
+    histBox._key = histKey;
+    if (Array.isArray(d.history) && d.history.length > 0) {
+      const itemsHtml = (d.history || []).map(item => {
+        const hv = Number(item.health) > 0;
+        const span = Number(item.span || 0);
+        const legacy = item.span === undefined;
+        const hNum = Number(item.health);
+        const odd = hv && (hNum < 45 || hNum > 115);
+        const err = span >= 2 ? Math.max(1, Math.round(50 / span)) : 0;
+        const hTxt = !hv ? "&mdash;" : (legacy ? "~" : (span < 10 ? "~" : "")) + hNum.toFixed(1) + "%";
+        const hMeta = hv
+          ? (legacy ? "old log \u2022 half Wh" : `${odd ? "outlier \u2022 " : ""}\u00B1${err}% \u2022 ${span}% span`)
+          : (legacy ? "old log \u2022 no estimate" : (Number(item.delta) < 2 ? "1% step \u2022 too small" : "not enough ticks"));
+        const hCol = !hv || legacy ? "var(--fg-muted)" : (odd ? "var(--signal-red)" : (span < 10 ? "var(--fg-muted)" : ""));
+        return `
+        <div class="hist-item">
+          <div>
+            <div><strong>${item.range}</strong> (+${item.delta}%)${isGlass() ? "" : " • +" + Number(item.wh).toFixed(2) + " Wh"}</div>
+            <div class="hist-meta">${item.date} • ${fmtDur(item.sec)} session</div>
+          </div>
+          <div>
+            <div class="hist-score" style="${hCol ? "color:" + hCol : ""}">${hTxt}</div>
+            <div class="hist-meta">${isGlass() ? "+" + Number(item.wh).toFixed(2) + " Wh • " : ""}${hMeta}</div>
+          </div>
+        </div>
+      `;}).join("");
+      histBox.innerHTML = sayHTML(itemsHtml);
+    } else {
+      histBox.innerHTML = isCharging ? "" : `
+        <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">
+          Plug in to start logging. Every charge is recorded.
+        </div>`;
+    }
+  }
 
   function updateUI(d) {
     latestData = d;
 
     const st = (d.status || "UNKNOWN").toUpperCase();
-    setTxt("status-txt", Number(d.limit_hold) > 0 ? "NOT CHARGING \u2022 LIMIT " + Number(d.limit_hold) + "%" : st + " \u2022 " + (d.chg_tech || "BATTERY"));
-    setCls(document.getElementById("status-pill"), d.status === "Charging" ? "tag-pill live-red" : "tag-pill");
+    const tech = d.chg_tech || "BATTERY", pillTxt = String(tech).toUpperCase() === String(st).toUpperCase() ? st : st + " \u2022 " + tech, pillRed = d.status === "Charging";
+    setTxt("status-txt", pillTxt);
+    setCls(document.getElementById("status-pill"), pillRed ? "tag-pill live-red" : "tag-pill");
 
     setTxt("sub-arch", d.is_dual_cell
-      ? `BLP919 DUAL-CELL • SYNC ${d.synced_at || 'LIVE'}`
+      ? `DUAL-CELL 2S • SYNC ${d.synced_at || 'LIVE'}`
       : `OPLUS BMS • SYNC ${d.synced_at || 'LIVE'}`);
 
-    // REAL BATTERY HEALTH = FCC / Design (bms_health), 2 decimals, exactly like the Action report
-    const healthTxt = Number(d.bms_health || 0).toFixed(2);
+    // HEADLINE BATTERY HEALTH (AUTO / BMS / REAL)
+    const healthTxt = Number(d.headline_health != null ? d.headline_health : (d.bms_health || 0)).toFixed(2);
     const health = Number(healthTxt);
     setHeroText(document.getElementById("hero-health"), healthTxt, "%");
 
@@ -2234,16 +2420,16 @@
     const dotCls = hInt >= 80 ? "" : "red-txt";
     const verdictHtml = health > 0
       ? `<span class="${dotCls}" style="${dotCls ? "" : "color:var(--fg);"}">\u25CF</span> <span>CONDITION RATING : ${rating}${warn}</span>`
-      : `<span class="red-txt">\u25CF</span> <span>READING BMS REGISTERS...</span>`;
-    if (verdict._h !== verdictHtml) { verdict._h = verdictHtml; verdict.innerHTML = verdictHtml; }
+      : `<span class="red-txt">\u25CF</span> <span>${d.headline_src === "UNAVAILABLE" ? "NO RELIABLE HEALTH DATA" : "READING BMS REGISTERS..."}</span>`;
+    setHTML(verdict, verdictHtml);
 
     setTxt("soc-inline", `${d.capacity}% (${d.cycles} CYC)`);
 
     // Live Charging Integrator Card
     const chgCard = document.getElementById("sec-charging");
     const isCharging = d.status === "Charging" || Number(d.is_charging_session) === 1;
-    const activeTab = document.querySelector(".pill-tab.active").id;
-    if (isCharging && activeTab === "tab-all") {
+    const tab = curTab();
+    if (isCharging && tab === "all") {
       chgCard.classList.remove("hidden");
       const dCap = Number(d.session_delta_cap || 0);
       const locked = dCap >= 10;
@@ -2254,7 +2440,10 @@
       setTxt("chg-energy", `+${Number(d.session_wh || 0).toFixed(3)} Wh`);
       setTxt("chg-mah", `+${Number(d.session_mah || 0)} mAh (+${dCap}%)`);
       const sec = Number(d.session_sec || 0);
-      setTxt("chg-time", sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec}s`);
+      const tStr = sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec}s`;
+      const etaStr = Number(d.eta_sec) > 0 ? ` • ETA ${d.eta_target}%: ${fmtEta(d.eta_sec)}` : "";
+      setTxt("chg-time", tStr + etaStr);
+      setTxt("chg-peak", `${Number(d.session_peak_w || 0).toFixed(1)} W • ${Number(d.session_peak_t || 0).toFixed(1)} °C`);
 
       const lit10 = Math.min(10, Math.max(1, dCap));
       for (let i = 0; i < 10; i++) {
@@ -2266,11 +2455,23 @@
       chgCard.classList.add("hidden");
     }
 
-    // Same fields, same numbers as the Action report (all from get_stats.sh)
-    setTxt("m-fcc", `${d.fcc_mah}`);
-    setTxt("m-des", `${d.design_mah}`);
-    setTxt("m-oem", `${d.oem_soh}%`);
-    setTxt("m-auth", Number(d.auth) === 1 ? "AUTH OK" : "BMS");
+    // 3-Box Health Matrix: BMS FCC | REAL WH | OEM SOH (never blank!)
+    setTxt("m-fcc", `${Number(d.bms_health || 0).toFixed(1)}%`);
+    setTxt("m-des", `${d.fcc_mah}/${d.design_mah}`);
+    const realVal = Number(d.scene_health || d.bms_health || 0);
+    setTxt("m-real", realVal > 0 ? `${realVal.toFixed(1)}%` : "--%");
+    setTxt("m-real-sub", Number(d.has_scene_data) === 1
+      ? `${d.real_conf || "EST"} • ${d.real_span || 0}%`
+      : "BMS EST");
+    const oemVal = Number(d.oem_soh || 0);
+    const oemSrc = String(d.oem_soh_src || "fcc").toUpperCase();
+    setTxt("m-oem", oemVal > 0 ? `${oemVal}%` : `${Math.round(Number(d.bms_health || 0))}%`);
+    setTxt("m-auth", Number(d.auth) === 1
+      ? (oemSrc === "CHIP" ? "CHIP • AUTH" : oemSrc + " • AUTH")
+      : (oemSrc === "CHIP" ? "CHIP SOH" : oemSrc === "QMAX" ? "QMAX SOH" : "FCC EST"));
+    const boxBms = document.getElementById("box-bms"), boxReal = document.getElementById("box-real");
+    if (boxBms) boxBms.classList.toggle("active-box", (d.headline_src || "BMS") === "BMS");
+    if (boxReal) boxReal.classList.toggle("active-box", d.headline_src === "REAL" || d.headline_src === "AUTO");
 
     // 2x2 Sensor Grid
     const cellW = Number(d.power_w || 0);
@@ -2307,48 +2508,15 @@
     }
 
     // Spec Rows
-    setTxt("calib-badge", d.has_scene_data ? "SCENE WH VERIFIED" : "BMS BASELINE");
+    setTxt("calib-badge", Number(d.has_scene_data) === 1 ? (Number(d.real_span) >= 10 ? "REAL WH VERIFIED" : "REAL WH EST") : "BMS BASELINE");
     setTxt("r-sess", `+${Number(d.session_wh).toFixed(3)} Wh (+${d.session_delta_cap}%)`);
+    setTxt("r-wear", `-${d.wear_mah || 0} mAh / -${Number(d.wear_wh || 0).toFixed(2)} Wh`);
+    setTxt("r-ir", Number(d.ir_mohm) > 0 ? `~${d.ir_mohm} mΩ` : "MEASURING...");
 
-    // History Logs
-    const histBox = document.getElementById("hist-list");
-    const histKey = JSON.stringify(d.history || []);
-    if (histKey === histBox._key) { /* unchanged: no DOM work */ }
-    else if ((histBox._key = histKey), Array.isArray(d.history) && d.history.length > 0) {
-      const fmtDur = s => { s = Math.round(s || 0); return s < 60 ? `${s}s` : (s < 3600 ? `${Math.round(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`); };
-      histBox.innerHTML = d.history.map(item => {
-        const hv = Number(item.health) > 0;
-        const span = Number(item.span || 0);
-        const legacy = item.span === undefined;            // logged by an older build: Wh was per-cell (half)
-        const hNum = Number(item.health);
-        const odd = hv && (hNum < 55 || hNum > 110);
-        const err = span >= 2 ? Math.max(1, Math.round(50 / span)) : 0;
-        const hTxt = !hv ? "&mdash;" : (legacy ? "~" : (span < 10 ? "~" : "")) + hNum.toFixed(1) + "%";
-        const hMeta = hv
-          ? (legacy ? "old log \u2022 half Wh" : `${odd ? "outlier \u2022 " : ""}\u00B1${err}% \u2022 ${span}% span`)
-          : (legacy ? "old log \u2022 no estimate" : (Number(item.delta) < 2 ? "1% step \u2022 too small" : "not enough ticks"));
-        const hCol = !hv || legacy ? "var(--fg-muted)" : (odd ? "var(--signal-red)" : (span < 10 ? "var(--fg-muted)" : ""));
-        return `
-        <div class="hist-item">
-          <div>
-            <div><strong>${item.range}</strong> (+${item.delta}%) • +${Number(item.wh).toFixed(2)} Wh</div>
-            <div class="hist-meta">${item.date} • ${fmtDur(item.sec)} session</div>
-          </div>
-          <div>
-            <div class="hist-score" style="${hCol ? "color:" + hCol : ""}">${hTxt}</div>
-            <div class="hist-meta">${hMeta}</div>
-          </div>
-        </div>
-      `;}).join("");
-    } else {
-      histBox.innerHTML = `
-        <div class="hist-item" style="justify-content:center;color:var(--fg-muted);">
-          Plug in to start logging. Every charge is recorded.
-        </div>`;
-    }
-
-    syncSettings(d);
+    if (tab === "logs") renderHist(d, isCharging);
+    if (tab === "settings") syncSettings(d); else { Sfx.enabled = Number(d.sound) !== 0; }
     clearError();
+    Hooks.emit("data", d);
     if (window.__chgAnim) window.__chgAnim(d);
   }
 
@@ -2357,47 +2525,149 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const data = await fetchStats();
-      updateUI(data);
-      if (Number(data.daemon_alive) !== 1) ensureDaemon();
-      if (manual) toast("SYNCED WITH ACTION & BMS");
+      updateUI(await fetchStats()); Engine.wake();
+      if (Number(latestData.daemon_alive) !== 1) ensureDaemon();
+      if (manual) {
+        loadDrain(true); rebuildAppsCache().then(loadApps); kickAppsFull();
+        toast("SYNCED");
+      }
     } catch (err) {
-      document.getElementById("status-txt").textContent = "RETRYING";
-      pushStreamError(String(err && err.message ? err.message : err));
+      setTxt("status-txt", "RETRYING");
+      pushStreamError(err && err.message ? err.message : err);
       if (manual) toast("SYNC ERROR: " + (err && err.message ? err.message : err));
-    } finally {
-      refreshing = false;
-    }
+    } finally { refreshing = false; }
   }
 
-  async function resetLogs() {
-    try {
-      await execKsuCommand(CMD_RESET);
-      toast("WH LOGS CLEARED");
-      refreshAll(false);
-    } catch (err) {
-      toast("RESET FAILED: " + err);
-    }
+  function resetLogs(btn) {
+    confirmTap(btn, btn.querySelector("span"), async () => {
+      try { await Bridge.run(inBin("reset_calib.sh", "sh @") + "; echo OK"); toast("WH LOGS CLEARED"); refreshAll(false); }
+      catch (err) { toast("RESET FAILED: " + err.message); }
+    });
   }
+
+  // work that would steal frames from the full-screen scan waits until it has finished
+  const afterRun = fn => { if (Run.active) setTimeout(() => afterRun(fn), 400); else fn(); };
+
+  /* ==========================================================================
+     INTERFACE SWITCH   original <-> liquid glass
+     The page above is the only code that reads the phone. The glass interface is a skin (glass.css) plus its own
+     navigation (glass.js); both are fetched when it is selected and removed completely when it is not.
+     Saved twice: localStorage for an instant start, config.env so it survives a reboot, an update and a cleared WebView.
+     ========================================================================== */
+  const UI = (() => {
+    const root = document.documentElement; let busy = false, synced = false;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const loadCss = () => new Promise((ok, no) => {
+      if ($("lg-css")) return ok();
+      const l = document.createElement("link"); l.rel = "stylesheet"; l.id = "lg-css"; l.href = "glass.css?v=600";
+      l.onload = ok; l.onerror = () => { l.remove(); no(new Error("glass.css is missing")); }; document.head.appendChild(l);
+    });
+    const loadJs = () => new Promise((ok, no) => {
+      if (window.Glass) return ok();
+      const s = document.createElement("script"); s.src = "glass.js?v=600"; s.onload = () => window.Glass ? ok() : no(new Error("glass.js did not start"));
+      s.onerror = () => { s.remove(); no(new Error("glass.js is missing")); }; document.head.appendChild(s);
+    });
+    function mark() {
+      const g = isGlass();
+      $("ui-original").classList.toggle("active", !g); $("ui-glass").classList.toggle("active", g);
+      setTxt("set-ui-note", g ? "Liquid glass, adjust it under Glass effects" : "Nothing-style dot-matrix design");
+    }
+    function redraw() {                                   // same data, other wording and colours
+      if (latestData) updateUI(latestData);
+      const t = curTab(); if (t === "logs" && latestData) renderHist(latestData, latestData.status === "Charging" || Number(latestData.is_charging_session) === 1);
+      if (latestData) syncSettings(latestData);
+      renderDrain(); renderApps(); setTxt("glyph-mode-lbl", GLYPH_MODES[glyphMode]); mark(); Glyph.reset();
+    }
+    async function mountGlass(o) {
+      const tries = Number(lsGet("pwr_glass_try", 0)) + 1; lsSet("pwr_glass_try", tries);
+      const ok = () => lsSet("pwr_glass_try", 0);
+      window.addEventListener("pagehide", ok, { once: true });                 // closed normally: not a crash
+      await loadCss(); await loadJs();
+      root.dataset.ui = "glass";
+      try { await window.Glass.mount(o); } catch (e) { try { window.Glass.unmount(); } catch (x) {} throw e; }
+      setTimeout(ok, 1500);
+    }
+    function toOriginal() {
+      if (window.Glass) window.Glass.unmount();
+      delete root.dataset.ui; const l = $("lg-css"); if (l) l.remove();
+    }
+    async function set(name, o = {}) {
+      if (busy || (name === "glass") === isGlass()) return; busy = true;
+      root.classList.add("ui-swap"); await wait(o.instant ? 0 : 190);
+      try {
+        if (name === "glass") await mountGlass({ intro: !o.instant }); else toOriginal();
+        lsSet("pwr_ui", name);
+        if (!o.fromConfig) { lsSet("pwr_ui_dirty", 1); setConfig("UI", name, true).then(ok => { if (ok) lsSet("pwr_ui_dirty", 0); }); }
+      } catch (e) {
+        toOriginal(); lsSet("pwr_ui", "original"); lsSet("pwr_glass_try", 0);
+        toast("GLASS COULD NOT START: " + (e && e.message ? e.message : e));
+      }
+      redraw(); setTab(curTab());
+      requestAnimationFrame(() => root.classList.remove("ui-swap")); busy = false;
+    }
+    // first read of the phone: config.env is the truth, unless a change made here was not written yet
+    Hooks.data.add(d => {
+      if (synced || !d.ui) return; synced = true;
+      const mine = isGlass() ? "glass" : "original";
+      if (Number(lsGet("pwr_ui_dirty", 0))) setConfig("UI", mine, true).then(ok => { if (ok) lsSet("pwr_ui_dirty", 0); });
+      else if (d.ui !== mine) set(d.ui, { instant: true, fromConfig: true });
+    });
+    async function boot() {
+      mark();
+      if (Number(lsGet("pwr_glass_try", 0)) >= 2) {
+        lsSet("pwr_glass_try", 0); lsSet("pwr_ui", "original"); lsSet("pwr_ui_dirty", 1);
+        toast("GLASS DID NOT START TWICE, SO THE NOTHING DESIGN IS BACK");
+      } else if (isGlass()) {
+        try { await mountGlass({ intro: true }); redraw(); }
+        catch (e) { toOriginal(); lsSet("pwr_ui", "original"); lsSet("pwr_ui_dirty", 1); redraw(); toast("GLASS COULD NOT START: " + e.message); }
+      }
+    }
+    return { set, boot };
+  })();
 
   (async function boot() {
-    const savedTheme = localStorage.getItem("pwr_theme");
+    const savedTheme = lsGet("pwr_theme", "");
     if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
     render9x9Icons();
     initDots();
+    $("btn-reset").classList.add("hidden");
+    const uiReady = UI.boot();
     const heroEl = $("hero-health");
     heroEl.title = "Tap to replay the scan";
     heroEl.addEventListener("click", () => Run.start());
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && !Run.active) replayHero(); });
-    // opened from Action? -> full-screen run process; opened from the module's WebUI button -> quick hero scan
-    if (await checkRunRequest()) Run.start(); else playHero();
-    await waitForBridge(2500);
-    ensureDaemon();
-    const loop = async () => {
-      if (!document.hidden) await refreshAll(false);
-      setTimeout(loop, (latestData && latestData.status === "Charging") ? 1500 : 4000);
-    };
-    loop();
+
+    await Bridge.wait(2500);
+    const first = refreshAll(false);                       // the numbers come first, everything else after them
+    refreshAudioState();
+    const wantRun = await checkRunRequest();
+    await Promise.race([uiReady, sleep(4000)]);            // the process must play in the design that is on, never the other one
+    if (wantRun) Run.start(); else playHero();
+    await first;
+    afterRun(async () => { await loadDrain(); await rebuildAppsCache(); await loadApps(); kickAppsFull(); });
+
+    // one timer for the whole page: what is on screen decides what is read, and how often
+    const PERIOD = { all: 4000, logs: 4000, settings: 8000, drain: 10000 };
+    let timer = 0;
+    const next = () => { clearTimeout(timer); timer = setTimeout(loop, latestData && latestData.status === "Charging" && curTab() !== "drain" ? 2000 : PERIOD[curTab()]); };
+    async function loop() {
+      if (!document.hidden && !Run.active) {
+        await refreshAll(false);
+        if (curTab() === "drain") {
+          await loadDrain();
+          if (Date.now() - appsAt > 60000) await loadApps();
+        }
+      }
+      next();
+    }
+    next();
+    setInterval(() => { if (!document.hidden && !Run.active && curTab() === "all") refreshAudioState(); }, 60000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { clearTimeout(timer); return; }
+      Engine.wake();
+      if (!Run.active) replayHero();
+      refreshAudioState();
+      loop().then(() => { rebuildAppsCache().then(loadApps); kickAppsFull(); });
+    });
   })();
 
   /* ==========================================================================
@@ -2421,9 +2691,9 @@
     let IDX = new Uint16Array(N), NI = 0;                        // dots that are not under the % readout
     const canV = "vibrate" in navigator;
     const hsEl = $("ca-hs");
-    let L = { chg: false, watts: 0, cap: 1 }, phase = 0, spd = 0.5, amp = 0, t0 = 0, lastBeat = -1, beats = 0, vib = true, demoUntil = 0, wasOn = false, txt = "", tx = 0, tw = 0, dtS = 16.7;
+    let L = { chg: false, watts: 0, cap: "--" }, phase = 0, spd = 0.5, amp = 0, t0 = 0, lastBeat = -1, beats = 0, vib = true, demoUntil = 0, wasOn = false, txt = "", tx = 0, tw = 0, dtS = 16.7;
     try { if (localStorage.getItem("ca_vib") === "0") vib = false; } catch (e) {}
-    $("ca-vib").textContent = "VIBRATE: " + (vib ? "ON" : "OFF");
+    setTxt("ca-vib", "VIBRATE: " + (vib ? "ON" : "OFF"));
 
     /* ---- haptics ----------------------------------------------------------------------------------------------
        navigator.vibrate() is blocked inside the root manager's WebView (no user-activation / no VIBRATE permission), which
@@ -2438,10 +2708,10 @@
     const HSH = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do [ -f "$d/haptic.sh" ] && ';
     const cmdProbe = HSH + '{ sh "$d/haptic.sh" probe; exit 0; }; done; echo NO_HAPTIC_SCRIPT';
     const cmdTick = plan => HSH + '{ ( sh "$d/haptic.sh" tick "' + plan + '" ) >/dev/null 2>&1 & break; }; done; echo OK';
-    const cmdStop = 'pkill -f "haptic.sh tick" 2>/dev/null; echo OK';
+    const cmdStop = 'pkill -f "haptic[.]sh tick" 2>/dev/null; echo OK';
     let probe = 0, hapEnd = 0, hapLat = 100, hapBusy = false, hapPend = false, lastVis = 0;     // probe: 0 unknown, 1 root haptics ok, 2 none
     function setHs() {
-      hsEl.textContent = probe === 1 ? "HAPTIC OK" : probe === 2 ? (canV ? "HAPTIC (WEB)" : "NO MOTOR") : ROOT() ? "HAPTIC" : canV ? "HAPTIC OK" : "VISUAL ONLY";
+      hsEl.textContent = say(probe === 1 ? "HAPTIC OK" : probe === 2 ? (canV ? "HAPTIC (WEB)" : "NO MOTOR") : ROOT() ? "HAPTIC" : canV ? "HAPTIC OK" : "VISUAL ONLY");
     }
     setHs();
     function hapProbe() {
@@ -2483,29 +2753,35 @@
     }
     function beat() {
       beats++;
-      const el = $("ca-bc"), t = "BEAT " + String(beats).padStart(3, "0"); if (el.textContent !== t) el.textContent = t;
+      const el = $("ca-bc"), t = "BEAT " + String(beats).padStart(3, "0"); setTxt("ca-bc", t);
       if (probe !== 1 && canV && vib) { try { navigator.vibrate(HAP_MS); } catch (e) {} }   // plain-browser fallback only
     }
+    let pulsePhase = 0;
     function tick(now, dt) {
-      if (!dm.vis) { if (hapEnd && now - lastVis > 1200) hapStop(); return; }      // not on screen: no drawing, no haptics
+      const glass = Hooks.ring;
+      if (!(glass ? glass.vis : dm.vis)) { if (hapEnd && now - lastVis > 1200) hapStop(); return hapEnd ? undefined : false; }      // not on screen: no drawing, no haptics
       lastVis = now;
-      dtS += (Math.min(dt, 50) - dtS) * 0.25;                                      // smoothed step: one late frame no longer makes the wave jump
+      dtS += (Math.min(Math.max(dt, 4), 50) - dtS) * 0.18;                         // gentle EMA prevents single-frame wave jumps
       const on = L.chg || now < demoUntil;
-      amp += ((on ? 1 : 0) - amp) * (1 - Math.exp(-dtS / 240)); if (amp < 0.004) amp = 0; else if (amp > 0.996) amp = 1;
+      amp += ((on ? 1 : 0) - amp) * (1 - Math.exp(-dtS / 220)); if (amp < 0.004) amp = 0; else if (amp > 0.996) amp = 1;
       if (txt !== L.cap + "%") layoutText();
-      if (!on && amp === 0 && !dm.dirty) { if (wasOn) { wasOn = false; hapStop(); } return; }   // idle & already drawn: nothing to do
-      const w = L.chg ? L.watts : 60, target = 0.5 + Math.min(150, w) / 150 * 1.1;
-      spd += (target - spd) * (1 - Math.exp(-dtS / 450));
+      if (!on && amp === 0 && (glass || !dm.dirty)) { if (glass) glass.draw(now, 0, false, L); if (wasOn) { wasOn = false; hapStop(); } return false; }
+      const w = L.chg ? L.watts : 60, target = 0.55 + Math.min(150, w) / 150 * 0.95;
+      spd += (target - spd) * (1 - Math.exp(-dtS / 420));
       phase += spd * dtS / 1000; phase -= Math.floor(phase);
-      if (on && !wasOn) { t0 = now; lastBeat = -1; hapStop(); }
+      if (on && !wasOn) { t0 = now; lastBeat = -1; pulsePhase = 0; hapStop(); }
       if (!on && wasOn) hapStop();
       wasOn = on;
       let pr = 99;
       if (on) {
-        const el = now - t0, bi = Math.floor(el / 1000); if (bi !== lastBeat) { lastBeat = bi; beat(); } pr = (el % 1000) / 1000 * 27;
+        pulsePhase += dtS / 1000;
+        const bi = Math.floor(pulsePhase);
+        if (bi !== lastBeat) { lastBeat = bi; beat(); }
+        pr = (pulsePhase - bi) * 27;
         if (vib && ROOT()) { if (!probe) hapProbe(); else if (probe === 1 && hapEnd - now < 8000) hapArm(now); }
       }
 
+      if (glass) { glass.draw(now, amp, on, L); return; }
       dm.clear();
       if (amp > 0) {
         const ph = phase, a = amp, prF = Math.max(0.3, 1 - pr / 30) * a;
@@ -2518,16 +2794,16 @@
       drawText(dm, txt, tx, 7, 1, 0);
       dm.draw();
     }
-    layoutText(); Engine.add(tick, { cap60: true });
-    new MutationObserver(() => dm.recolor()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    layoutText(); Engine.add(tick);
+    new MutationObserver(() => dm.recolor()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-ui"] });
 
     $("ca-play").onclick = () => {                       // restart the ripple from the centre (previews 8 s when not charging)
       const n = performance.now(); amp = 0; phase = 0; t0 = n; lastBeat = -1; beats = 0; hapStop();
       if (!L.chg) demoUntil = n + 8000;
-      dm.dirty = true;
+      dm.dirty = true; Engine.wake();
     };
     $("ca-vib").onclick = function () {
-      vib = !vib; this.textContent = "VIBRATE: " + (vib ? "ON" : "OFF");
+      vib = !vib; setTxt("ca-vib", "VIBRATE: " + (vib ? "ON" : "OFF"));
       try { localStorage.setItem("ca_vib", vib ? "1" : "0"); } catch (e) {}
       if (!vib) hapStop();
     };
@@ -2542,8 +2818,12 @@
     document.querySelectorAll(".dot-hero-num, .signal-dot.pulse").forEach(el => io.observe(el));
   })();
 
-  /* refresh-rate badge */
-  Engine.onRate = hz => { const el = $("ca-fps"); el.textContent = (hz > 65 ? 60 : hz) + " FPS"; el.title = "animation 60 fps \u2022 panel " + hz + " Hz"; };
+  /* live FPS badge */
+  Engine.onRate = (hz, fps) => {
+    const el = $("ca-fps");
+    setTxt("ca-fps", fps == null ? "IDLE" : fps + " FPS");
+    el.title = "live " + (fps == null ? 0 : fps) + " fps \u2022 panel " + hz + " Hz";
+  };
 
   /* ==========================================================================
      RUN PROCESS — the Action screen as a Web UI.
@@ -2567,9 +2847,34 @@
      WebView only lets audio start after a touch, so when the scan starts silent a small hint
      appears; the first tap starts the sound from the exact point the scan has reached.
      ========================================================================== */
+  /* Active audio output + system media volume. Refreshed in the BACKGROUND (never
+     on the Run tap, so there is no added start delay). Phone speaker: the in-app gain
+     compensates for the system media volume, giving fixed 100% playback regardless of
+     the volume buttons. Bluetooth: gain stays neutral so system volume/buttons are
+     followed. Android system volume is never modified. */
+  let audioState = { bt: false, vol: 0.5 };
+  async function refreshAudioState() {
+    if (typeof execKsuCommand !== "function" || !window.ksu || typeof window.ksu.exec !== "function") return;
+    if (typeof Run !== "undefined" && Run.active) return;
+    const cmd = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
+      '[ -f "$d/audio_state.sh" ] && { sh "$d/audio_state.sh"; exit 0; }; done; echo "0 0.500"';
+    try {
+      const out = String(await execKsuCommand(cmd)).trim();
+      const m = out.match(/([01])\s+([0-9.]+)/);
+      if (m) audioState = { bt: m[1] === "1", vol: Math.max(0, Math.min(1, Number(m[2]) || 0.5)) };
+    } catch (e) {}
+  }
+
   const Sfx = (() => {
     const AC = window.AudioContext || window.webkitAudioContext;
     let ctx = null, master = null, on = true, plan = null, t0 = 0, sched = false, hint = null, loaded = false;
+    function applyGain() {
+      if (!master || !ctx) return;
+      // Speaker: 100% playback independent of system media volume (compensate).
+      // Bluetooth: neutral gain, so the system volume and hardware buttons apply.
+      const g = audioState.bt ? 1 : (audioState.vol > 0.02 ? Math.min(4, 1 / audioState.vol) : 1);
+      try { master.gain.setTargetAtTime(g, ctx.currentTime, 0.01); } catch (e) { master.gain.value = g; }
+    }
     const bufs = { tick: null, done: null };       // the phone's own default UI sounds (webroot/snd, copied by sys_sound.sh)
     function loadBufs() {
       if (!ctx || loaded) return; loaded = true;
@@ -2593,18 +2898,20 @@
     function schedule(fromMs) {
       if (!ctx || ctx.state !== "running" || !plan) return;
       if (!master) {
-        master = ctx.createGain(); master.gain.value = 0.85;
+        master = ctx.createGain(); master.gain.value = 1;
         const lim = ctx.createDynamicsCompressor();
         lim.threshold.value = -8; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.05;
         master.connect(lim); lim.connect(ctx.destination);
       }
-      const base = ctx.currentTime + 0.03;
+      applyGain();
+      const base = ctx.currentTime;   // no intentional start offset
       for (let i = 0; i < plan.length; i++) if (plan[i][0] >= fromMs) blip(base + (plan[i][0] - fromMs) / 1000, plan[i][1]);
       sched = true; hideHint();
     }
     function showHint() {
       if (hint || !on) return;
       hint = document.createElement("div");
+      if (isGlass()) { hint.className = "lg-hint"; hint.textContent = "Tap for sound"; document.body.appendChild(hint); return; }
       hint.textContent = "● TAP FOR SOUND";
       hint.style.cssText = "position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:99999;pointer-events:none;" +
         "font:700 10px/1 var(--font-mono,monospace);letter-spacing:.14em;color:#D71921;background:rgba(0,0,0,.65);" +
@@ -2620,11 +2927,17 @@
     function play(p) {
       plan = p; t0 = performance.now(); sched = false;
       if (!on || !ensure()) return;
-      try { ctx.resume(); } catch (e) {}
-      setTimeout(() => {                                  // 150 ms later: running -> play, still blocked -> ask for a tap
+      // Start together with the animation and vibration: no intentional timer delay.
+      // The Run tap is a user gesture, so resume() resolves immediately on a running
+      // context; the continuation is only an async resolution, not an added delay.
+      const go = () => {
         if (sched || !plan) return;
         if (ctx.state === "running") schedule(performance.now() - t0); else showHint();
-      }, 150);
+      };
+      try {
+        const r = ctx.resume();
+        if (r && r.then) r.then(go).catch(() => {}); else go();
+      } catch (e) { go(); }
     }
     function stop() {
       plan = null; sched = false; hideHint();
@@ -2656,7 +2969,7 @@
     let st = null, shown = { stage: -9, fill: -1, pct: "" };
 
     const wattsNow = () => latestData ? Math.min(999, Math.round(Math.abs(Number(latestData.is_dual_cell) ? Number(latestData.pack_power_w != null ? latestData.pack_power_w : latestData.power_w * 2) : Number(latestData.power_w || 0)))) : 0;
-    const healthTxt = () => latestData ? Number(latestData.bms_health || 0).toFixed(2) : "00.00";
+    const healthTxt = () => latestData ? Number(latestData.headline_health != null ? latestData.headline_health : (latestData.bms_health || 0)).toFixed(2) : "00.00";
     const ratingOf = h => { const i = parseInt(h, 10); return i >= 90 ? "EXCELLENT" : i >= 80 ? "GOOD" : i >= 70 ? "FAIR" : i >= 60 ? "POOR" : "CRITICAL"; };
 
     function ui(stage, fill, pct) {                      // touch the DOM only when something changed
@@ -2688,21 +3001,21 @@
       t += 26 * K.DISC; H.push([t, 70], [t + 150, 110]);
       return H;
     }
-    function startHaptics(ws) {
+    function startHaptics(planArr) {
       if (typeof execKsuCommand !== "function") return;
-      const plan = hapticPlan(ws).map(a => Math.round(a[0]) + ":" + a[1]).join(" ");
+      const plan = planArr.map(a => Math.round(a[0]) + ":" + a[1]).join(" ");
       const cmd = 'for d in /data/adb/modules/' + MODID + '/bin /data/adb/oplus_batt_pro/bin; do ' +
         '[ -f "$d/haptic.sh" ] && { ( sh "$d/haptic.sh" run "' + plan + '" ) >/dev/null 2>&1 & break; }; done; echo OK';
       execKsuCommand(cmd).catch(() => {});
     }
     function stopHaptics() {
-      if (typeof execKsuCommand === "function") execKsuCommand('pkill -f "haptic.sh run" 2>/dev/null; echo OK').catch(() => {});
+      if (typeof execKsuCommand === "function") execKsuCommand('pkill -f "haptic[.]sh run" 2>/dev/null; echo OK').catch(() => {});
     }
 
     function go(ph, now) { st.ph = ph; st.t0 = now; }
 
     function tick(now) {
-      if (!st) return;
+      if (!st || st.ph === "glass") return false;
       if (!st.tStart) { st.tStart = now; st.t0 = now; }
       const e = now - st.t0;
       dm.clear();
@@ -2782,27 +3095,44 @@
 
     function showFinal() {
       const h = healthTxt();
-      $("run-health").textContent = "♡ HEALTH ▶ " + h + " %";
-      $("run-rating").textContent = "◉ " + ratingOf(h);
+      setTxt("run-health", "♡ HEALTH ▶ " + h + " %");
+      setTxt("run-rating", "◉ " + ratingOf(h));
       $("run-final").classList.add("on");
       if (typeof setHeroText === "function") setHeroText($("hero-health"), Number(h).toFixed(2), "%");
     }
 
+    /* Liquid Glass: the same process, played by the charging ring. Same clock for picture, sound and vibration. */
+    function startGlass() {
+      const H = [[60, 30], [330, 10], [560, 10], [880, 22], [1500, 45]];
+      for (let i = 1; i <= 10; i++) H.push([400 + 3500 * (0.5 - Math.sin(Math.asin(1 - 2 * Math.min(0.999, i / 10)) / 3)), i === 10 ? 45 : 10]);   // where the eased counter passes 10 %, 20 % ...
+      H.push([2210, 22], [4000, 70], [4180, 110]); H.sort((a, b) => a[0] - b[0]);
+      st = { ph: "glass" };
+      const good = window.Glass.play("run", { value: healthTxt, rating: () => say(ratingOf(healthTxt())), ready: () => !!latestData,
+        leave: skipped => { if (skipped) { stopHaptics(); Sfx.stop(); } else setTimeout(Sfx.stop, 1200); if (latestData) setHeroText($("hero-health"), healthTxt(), "%"); }, done: () => { st = null; } });
+      if (!good) { st = null; return false; }
+      heroState.played = true; startHaptics(H); Sfx.play(H); return true;
+    }
     function start() {
       if (st) return;
-      st = { ph: "wake", watts: wattsNow(), t0: 0, tStart: 0, RS: "", RW: 0, RX: 0, sp: [], last: -1 };
+      if (isGlass()) { if (!(window.Glass && window.Glass.state.on && startGlass())) playHero(); return; }
+      const w = wattsNow(), ws = "B" + w + "W";
+      const plan = hapticPlan(ws);                         // ONE timeline shared by sound + vibration
+      st = { ph: "wake", watts: w, t0: 0, tStart: 0, RS: "", RW: 0, RX: 0, sp: [], last: -1 };
       shown = { stage: -9, fill: -1, pct: "" };
       $("run-final").classList.remove("on");
       heroState.played = true;                             // the overlay IS the run process; the hero just receives the value
       el.classList.add("on"); void el.offsetWidth; el.classList.add("show");
-      dm.size();
-      startHaptics("B" + st.watts + "W");
-      Sfx.play(hapticPlan("B" + st.watts + "W"));          // same beats as the haptics, played as sound
+      dm.size(); Engine.wake();
+      // Single Run event: first animation frame + vibration + sound are all triggered
+      // here, with no intentional delay or sequential waiting between the three.
+      tick(performance.now());
+      startHaptics(plan);
+      Sfx.play(plan);
     }
     function finish(skipped) {
       if (!st) return;
       st = null; if (skipped) { stopHaptics(); Sfx.stop(); } else setTimeout(Sfx.stop, 1200);
-      if (latestData) setHeroText($("hero-health"), Number(latestData.bms_health || 0).toFixed(2), "%");
+      if (latestData) setHeroText($("hero-health"), Number(latestData.headline_health != null ? latestData.headline_health : (latestData.bms_health || 0)).toFixed(2), "%");
       el.classList.remove("show");
       setTimeout(() => { if (!st) { el.classList.remove("on"); dm.clear(); } }, 380);
     }
@@ -2810,22 +3140,30 @@
     $("run-skip").onclick = () => finish(true);
     el.addEventListener("click", ev => { if (st && st.ph === "final") finish(false); });
     Engine.add(tick);
-    new MutationObserver(() => dm.recolor()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    new MutationObserver(() => dm.recolor()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-ui"] });
     return { start, finish, get active() { return !!st; } };
   })();
 
-  /* Action drops webroot/run.flag (epoch seconds); play the scan once per flag */
+  /* Action drops webroot/run.flag AND /data/adb/oplus_batt_pro/run.flag (epoch seconds); play the scan once per flag */
   async function checkRunRequest() {
+    let raw = "";
     try {
       const r = await fetch("run.flag?t=" + Date.now(), { cache: "no-store" });
-      if (!r.ok) return false;
-      const ts = Number(String(await r.text()).trim());
-      if (!ts) return false;
-      const seen = Number(localStorage.getItem("pwr_run_seen") || 0);
-      if (ts <= seen || Date.now() / 1000 - ts > 120) return false;
-      localStorage.setItem("pwr_run_seen", String(ts));
-      return true;
-    } catch (e) { return false; }
+      if (r.ok) raw = await r.text();
+    } catch (e) {}
+    if (!raw || !/^\d+$/.test(String(raw).trim())) {
+      try {
+        if (window.ksu && typeof window.ksu.exec === "function") {
+          raw = String(await execKsuCommand("cat /data/adb/oplus_batt_pro/run.flag 2>/dev/null || cat /data/adb/modules/" + MODID + "/webroot/run.flag 2>/dev/null"));
+        }
+      } catch (e) {}
+    }
+    const ts = Number(String(raw || "").trim());
+    if (!ts || !Number.isFinite(ts)) return false;
+    const seen = Number(localStorage.getItem("pwr_run_seen") || 0);
+    if (ts <= seen || Math.abs(Date.now() / 1000 - ts) > 180) return false;
+    localStorage.setItem("pwr_run_seen", String(ts));
+    return true;
   }
 </script>
 </body>

@@ -16,19 +16,17 @@ elif ! command -v awk >/dev/null 2>&1; then
 fi
 MODDIR=$(cd "$(dirname "$0")" && pwd)
 DATA_DIR="/data/adb/oplus_batt_pro"
-VER="v4.7.1"
+VER=$(grep -m1 '^version=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2 | tr -d '\r\n ')
 
 mkdir -p "$DATA_DIR/bin" 2>/dev/null
-if [ -f "$MODDIR/bin/get_stats.sh" ]; then
-  cp -f "$MODDIR/bin/"*.sh "$DATA_DIR/bin/" 2>/dev/null
-  chmod 0755 "$DATA_DIR/bin/"*.sh 2>/dev/null
-fi
 
 # ANIM=0 in /data/adb/oplus_batt_pro/config.env switches the animation off
 ANIM=1
 VIBRATE=1        # VIBRATE=0 in config.env (or the WebUI Haptics switch) turns the run-process vibration off
 REPORT_STYLE="classic"
-[ -r "$DATA_DIR/config.env" ] && . "$DATA_DIR/config.env" 2>/dev/null
+read_config() { :; }
+[ -r "$MODDIR/bin/read_config.sh" ] && . "$MODDIR/bin/read_config.sh"
+read_config "$DATA_DIR/config.env"
 [ "$ANIM" = "0" ] || ANIM=1
 [ "$VIBRATE" = "0" ] || VIBRATE=1
 [ -f "$MODDIR/bin/haptic.sh" ] && . "$MODDIR/bin/haptic.sh"
@@ -263,7 +261,7 @@ C1=0; C2=0; C3=D; C4=0; C5=0; C6=P   # placeholders until the real value is know
 HEALTH_TXT="--.--"; RATING=""
 
 AUTO_WEBUI=1
-[ -r "$DATA_DIR/config.env" ] && . "$DATA_DIR/config.env" 2>/dev/null
+read_config "$DATA_DIR/config.env"
 
 # ------------------------------------------------------------------------------------
 # v4.5  RUN PROCESS = WEB UI.
@@ -293,6 +291,7 @@ if [ "$AUTO_WEBUI" != "0" ]; then
   # package that currently owns the screen (= the root manager showing this Action page)
   fg_pkg() {
     _c=$(dumpsys activity activities 2>/dev/null | grep -m1 -E 'mResumedActivity|topResumedActivity|ResumedActivity' | grep -o '[A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | head -1)
+    [ -z "$_c" ] && _c=$(dumpsys activity top 2>/dev/null | grep -m1 -E 'ACTIVITY ' | grep -o '[A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | head -1)
     [ -z "$_c" ] && _c=$(dumpsys window 2>/dev/null | grep -m1 -E 'mCurrentFocus|mFocusedApp' | grep -o '[A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | head -1)
     echo "${_c%%/*}"
   }
@@ -316,11 +315,22 @@ if [ "$AUTO_WEBUI" != "0" ]; then
   w_try() {  # $1 = component  -> 0 when the activity started
     _o=$(am start --user 0 -n "$1" -d "kernelsu://webui/$MODID" \
           -e id "$MODID" -e name "$MODNAME" -e MOD_ID "$MODID" -e moduleId "$MODID" 2>&1)
-    echo "$1 => $_o" >> "$WLOG" 2>/dev/null
+    _rc=$?
     case "$_o" in
-      *"Error type"*|*"Error:"*|*Exception*|*Denial*) W_LAST="$1 => $(echo "$_o" | grep -m1 -E 'Error:|Exception|Denial|Error type')"; return 1 ;;
-      *Starting*|*"brought to the front"*) return 0 ;;
+      *"--user"*|*"SecurityException"*|*"Permission Denial"*)
+        _o=$(am start -n "$1" -d "kernelsu://webui/$MODID" \
+              -e id "$MODID" -e name "$MODNAME" -e MOD_ID "$MODID" -e moduleId "$MODID" 2>&1)
+        _rc=$?
+        ;;
     esac
+    echo "$1 (rc=$_rc) => $_o" >> "$WLOG" 2>/dev/null
+    case "$_o" in
+      *"Error type"*|*"Error:"*|*Exception*|*Denial*|*"does not exist"*|*"not found"*)
+        W_LAST="$1 => $(echo "$_o" | grep -m1 -E 'Error:|Exception|Denial|Error type|does not exist')"
+        return 1 ;;
+      *Starting*|*"brought to the front"*|*"Status: ok"*|*"Complete"*) return 0 ;;
+    esac
+    [ "$_rc" -eq 0 ] && return 0
     W_LAST="$1 => $_o"; return 1
   }
 
@@ -352,7 +362,7 @@ if [ "$AUTO_WEBUI" != "0" ]; then
     fi
     # 2) well-known managers / standalone WebUI apps
     for _p in com.rifsxd.ksunext me.weishu.kernelsu com.sukisu.ultra com.anatdx.yukisu me.bmax.apatch \
-              io.github.a13e300.ksuwebui com.dergoogler.mmrl com.dergoogler.mmrl.wx; do
+              com.kowx712.supermanager io.github.a13e300.ksuwebui com.dergoogler.mmrl com.dergoogler.mmrl.wx; do
       [ "$_p" = "$FGP" ] && continue
       case "$_p" in
         io.github.a13e300.ksuwebui) w_try "$_p/.WebUIActivity" && return 0 ;;
@@ -365,15 +375,17 @@ if [ "$AUTO_WEBUI" != "0" ]; then
 
 
   RUN_FLAG="$MODDIR/webroot/run.flag"
-  mkdir -p "$MODDIR/webroot" 2>/dev/null
-  date +%s > "$RUN_FLAG" 2>/dev/null
-  # warm the telemetry cache while the page is opening, so the first read is instant
-  ( sh "$MODDIR/bin/get_stats.sh" >/dev/null 2>&1 ) &
+  RUN_FLAG_DATA="$DATA_DIR/run.flag"
+  _RTS=$(date +%s)
+  mkdir -p "$MODDIR/webroot" "$DATA_DIR" 2>/dev/null
+  echo "$_RTS" > "$RUN_FLAG" 2>/dev/null
+  echo "$_RTS" > "$RUN_FLAG_DATA" 2>/dev/null
+  chmod 0644 "$RUN_FLAG" 2>/dev/null
   echo "● PWR·DIAG // $VER"
   echo "  OPENING WEBUI RUN PROCESS..."
   WEB_TRIED=1
   if open_webui; then exit 0; fi
-  rm -f "$RUN_FLAG" 2>/dev/null
+  rm -f "$RUN_FLAG" "$RUN_FLAG_DATA" 2>/dev/null
   echo "  WebUI could not be opened - text scan instead."
   sleep 1
 fi
@@ -423,7 +435,7 @@ else
 fi
 
 get_j() {
-  echo "$JSON" | awk -v k="\"$1\"" '
+  echo "$JSON" | awk -v k="\"$1\":" '
     index($0, k) {
       sub(/^[^:]*:[[:space:]]*"?/, "")
       sub(/"?,?[[:space:]]*$/, "")

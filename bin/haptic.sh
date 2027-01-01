@@ -5,10 +5,18 @@
 # buzz <ms>   one pulse. The first call probes which vibration interface this ROM accepts and
 #             remembers it for the rest of the run; later calls are fired in the background so the
 #             animation never stalls. VIBRATE=0 in /data/adb/oplus_batt_pro/config.env disables it.
+# Vibration goes through the Android vibrator service (-f force, amplitude 255 = AOSP
+# VibrationEffect.MAX_AMPLITUDE), NOT through audio. System media volume and the physical
+# volume buttons therefore cannot change its intensity.
 for _d in /data/adb/ksu/bin /data/adb/ap/bin /data/adb/magisk /system/bin /system/xbin /vendor/bin; do
   case ":$PATH:" in *":$_d:"*) ;; *) [ -d "$_d" ] && PATH="$PATH:$_d" ;; esac
 done
 export PATH
+
+if ! command -v read_config >/dev/null 2>&1; then
+  read_config() { :; }
+  [ -r "${0%/*}/read_config.sh" ] && . "${0%/*}/read_config.sh"
+fi
 
 VIB_M=""
 # the method that worked is remembered here, so later runs / chargers skip the (slow) probing
@@ -51,6 +59,12 @@ buzz() {
     read -r VIB_M < "$VM_FILE" 2>/dev/null
     case "$VIB_M" in 1a|1|2|3|4|5|6) ;; *) VIB_M="" ;; esac
   fi
+  # An older cache may hold method 1 (default strength). Always try the maximum
+  # amplitude variant once first; if this ROM accepts it, upgrade the cached method.
+  if [ "$VIB_M" = "1" ]; then
+    # the probe IS the pulse: return immediately so the beat is not duplicated
+    if vib_try 1a "$1"; then VIB_M=1a; echo 1a > "$VM_FILE" 2>/dev/null; return 0; fi
+  fi
   if [ -z "$VIB_M" ]; then
     for _m in 1a 1 2 3 4 5 6; do
       now_ms; _t1=$NOW
@@ -88,7 +102,7 @@ play_plan() {
   _lead=""; [ -r "$LAT_FILE" ] && read -r _lead < "$LAT_FILE" 2>/dev/null
   case "$_lead" in ''|*[!0-9]*) _lead=0 ;; esac
   _lead=$(( _lead * 6 / 10 )); [ "$_lead" -gt 120 ] && _lead=120
-  [ -r "${DATA_DIR:-/data/adb/oplus_batt_pro}/config.env" ] && . "${DATA_DIR:-/data/adb/oplus_batt_pro}/config.env" 2>/dev/null
+  read_config "${DATA_DIR:-/data/adb/oplus_batt_pro}/config.env"
   case "$HAP_LEAD_MS" in ''|*[!0-9]*) ;; *) _lead=$HAP_LEAD_MS ;; esac
   # one plan at a time: a newer plan replaces a running older one; plans are capped at 80 pulses
   _lk="${DATA_DIR:-/data/adb/oplus_batt_pro}/haptic.pid"
@@ -97,6 +111,7 @@ play_plan() {
     case "$_op" in ''|*[!0-9]*) ;; *) [ "$_op" != "$$" ] && grep -q haptic "/proc/$_op/cmdline" 2>/dev/null && kill "$_op" 2>/dev/null ;; esac
   fi
   echo $$ > "$_lk" 2>/dev/null
+  trap 'rm -f "$_lk" 2>/dev/null; exit 0' TERM INT EXIT
   now_ms; _t0=$NOW; _cnt=0
   for _e in $1; do
     _cnt=$((_cnt + 1)); [ "$_cnt" -gt 80 ] && break
@@ -126,12 +141,12 @@ case "$0" in
     fi
     if [ "$1" = "run" ]; then
       VIBRATE=1
-      [ -r /data/adb/oplus_batt_pro/config.env ] && . /data/adb/oplus_batt_pro/config.env 2>/dev/null
+      read_config /data/adb/oplus_batt_pro/config.env
       play_plan "$2"
       exit 0
     fi
     VIBRATE=1
-    [ -r /data/adb/oplus_batt_pro/config.env ] && . /data/adb/oplus_batt_pro/config.env 2>/dev/null
+    read_config /data/adb/oplus_batt_pro/config.env
     VIBRATE=1
     # same shape as the Action run-process: wake glyphs, comet dots, 20-dot flow, breath, reveal
     buzz 30; for _i in 1 2 3 4; do sleep 0.17; buzz 14; done

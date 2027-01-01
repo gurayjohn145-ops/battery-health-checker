@@ -1,80 +1,104 @@
 #!/system/bin/sh
-# drain_stats.sh - builds drain.json (24 h dot chart, session averages, recent discharge sessions) for the WebUI.
-# Called by pwr_daemon.sh once a minute, right after it logs a sample. Cheap: one awk pass over <= 1500 lines.
-for _d in /data/adb/ksu/bin /data/adb/ap/bin /data/adb/magisk /system/bin /system/xbin /vendor/bin; do
-  case ":$PATH:" in *":$_d:"*) ;; *) [ -d "$_d" ] && PATH="$PATH:$_d" ;; esac
-done
-export PATH
-_BB=""
-for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
-  [ -x "$_b" ] && { _BB="$_b"; break; }
-done
-if [ -n "$_BB" ]; then
-  awk() { "$_BB" awk "$@"; }
-elif ! command -v awk >/dev/null 2>&1; then
-  exit 0
-fi
+# drain_stats.sh (v5.2.0) - prints the DRAIN tab data as one JSON line.
+#   sh drain_stats.sh        print only (the WebUI calls this while the tab is open)
+#   sh drain_stats.sh save   also store it for the first paint of the next WebUI start
+# It only formats totals that the logger has already added up, so a call costs a few ms.
+SELF_DIR=$(cd "$(dirname "$0")" && pwd)
+LIB_OK=0; . "$SELF_DIR/lib_common.sh"
+[ "$LIB_OK" = "1" ] || { echo "DRAIN_ERROR: lib_common.sh is damaged" >&2; exit 1; }
+load_config
 
-DATA_DIR="${DATA_DIR:-/data/adb/oplus_batt_pro}"
-WEB_DIR="${WEB_DIR:-/data/adb/modules/coloros_wm_dpi/webroot}"
-LOG="$DATA_DIR/drain.log"; DSTATE="$DATA_DIR/drain_state.env"; DHIST="$DATA_DIR/drain_hist.jsonl"
-[ -r "$LOG" ] || exit 0
+CS_ID=0; CS_UNPLUG=0; CS_STATE=""; DS_ACTIVE=0; DS_ON_S=0; DS_OFF_S=0; DS_ON_P=0; DS_OFF_P=0; DS_MAS=0; DS_MAT=0; DS_TS=0; DS_TN=0
+HR_H=0; HR_ON=0; HR_OFF=0; HR_CAP=0; HR_CHG=0; HR_DROP=0; HR_MAS=0; HR_MAT=0; HR_TS=0; HR_TN=0; LP_TS=0; LP_SCR=0; LP_CAP=0; LP_PL=0
+[ -r "$DATA_DIR/drain_state.env" ] && . "$DATA_DIR/drain_state.env" 2>/dev/null
+CSESS="$DATA_DIR/charge_sessions.jsonl"; HOURS="$DATA_DIR/hours.log"
+[ -f "$CSESS" ] || : > "$CSESS"
+[ -f "$HOURS" ] || : > "$HOURS"
 
-DS_ACTIVE=0; DS_START_TS=0; DS_START_CAP=0; DS_LAST_TS=0; DS_LAST_CAP=0
-DS_ON_S=0; DS_OFF_S=0; DS_ON_P=0; DS_OFF_P=0; DS_MA_SUM=0; DS_T_SUM=0; DS_N=0
-[ -r "$DSTATE" ] && . "$DSTATE" 2>/dev/null
-NOW=$(date +%s)
+read_nonneg_into CAP _x "$BAT/capacity" "$OPLUS/capacity" "$OPLUS/soc" "$OPLUS/ui_soc"; int_into CAP "$CAP"
+[ -z "$_x" ] && CAP=$LP_CAP
+set -- "$1" $(date '+%s %H %M %S')
+NOW=$2
 
-HOURS=$(tail -n 1500 "$LOG" | awk -v now="$NOW" '
-  { ts=$1; cap=$2; scr=$5; chg=$6
-    if (ts < now - 86400 || ts > now + 60) next
-    h = int((ts - (now - 86400)) / 3600); if (h > 23) h = 23; if (h < 0) next
-    if (chg == 1) c[h] = 1
-    if (pts > 0 && pchg == 0 && chg == 0 && ts - pts <= 21600) {
-      drop = pcap - cap; if (drop < 0) drop = 0
-      d[h] += drop; if (pscr == 1) onp[h] += drop; else offp[h] += drop
-    }
-    pts = ts; pcap = cap; pscr = scr; pchg = chg
+# the logger saves its totals once a minute: add the seconds since then
+EXT=$((NOW - LP_TS)); if [ "$EXT" -lt 0 ] || [ "$EXT" -gt 90 ] || [ "$DRAINLOG" = "0" ]; then EXT=0; fi
+
+OUT=$(awk -v now="$NOW" -v hh="$3" -v mm="$4" -v ss="$5" -v ext="$EXT" -v scr="$LP_SCR" -v cap="$CAP" -v pl="$LP_PL" -v lp="$LP_TS" -v log_="$DRAINLOG" \
+  -v cid="$CS_ID" -v act="$DS_ACTIVE" -v don="$DS_ON_S" -v dof="$DS_OFF_S" -v dmas="$DS_MAS" -v dmat="$DS_MAT" -v dts="$DS_TS" -v dtn="$DS_TN" \
+  -v hrh="$HR_H" -v hrv="$HR_ON $HR_OFF $HR_CAP $HR_CHG $HR_DROP $HR_MAS $HR_MAT $HR_TS $HR_TN" -v hf="$HOURS" '
+  function jnum(s, k,   p, r) {
+    p = index(s, "\"" k "\":"); if (!p) return 0
+    r = substr(s, p + length(k) + 3); sub(/[,}].*/, "", r); gsub(/"/, "", r); return r + 0
   }
-  END { for (i = 0; i < 24; i++) printf "%s{\"d\":%d,\"on\":%d,\"c\":%d}", (i ? "," : ""), d[i] + 0, (onp[i] > offp[i]) ? 1 : 0, c[i] + 0 }')
+  function jstr(s, k,   p, r) { p = index(s, "\"" k "\":\""); if (!p) return ""; r = substr(s, p + length(k) + 4); sub(/".*/, "", r); return r }
+  function hour(h, a,   x) {                      # one hour of totals -> today slot / day slot
+    x = int((h - mid) / 3600 + 1000) - 1000
+    if (x >= 0 && x < 24) { has[x] = 1; on[x] += a[2]; of[x] += a[3]; if (a[4] + 0 > 0) p[x] = a[4] + 0; if (a[5] + 0) c[x] = 1; d[x] += a[6]; mas[x] += a[7]; mat[x] += a[8] }
+    x = int((h - mid) / 86400 + 1000) - 1000; if (h < mid) x = -int((mid - h + 86399) / 86400)
+    if (x > 0 || x < -6) return
+    dh[x] = 1; don_[x] += a[2]; dof_[x] += a[3]; dd[x] += a[6]; dmas_[x] += a[7]; dmat_[x] += a[8]; dts_[x] += a[9]; dtn_[x] += a[10]
+  }
+  BEGIN { mid = now - (hh * 3600 + mm * 60 + ss) }
+  FILENAME == hf { if ($1 + 0 < 1500000000 || $1 + 0 == hrh + 0 || $1 > now) next; for (i = 1; i <= 10; i++) A[i] = $i + 0; hour($1 + 0, A); next }
+  /^\{.*\}$/ {
+    st = jnum($0, "start"); if (st < 1500000000 || st > now + 60) next
+    n++; id[n] = jnum($0, "id"); S[n] = st; L[n] = $0
+  }
+  END {
+    if (hrh + 0 > 0) {
+      split("0 " hrv, A, " ")
+      if (now < hrh + 3600) { if (scr + 0) A[2] += ext; else A[3] += ext }
+      hour(hrh + 0, A)
+    }
+    lcT = 0; lcC = 0; out = ""; cur = 0
+    for (k = 1; k <= n; k++) {
+      s = L[k]; u = jnum(s, "unplug"); uc = jnum(s, "unplug_cap"); sc = jnum(s, "start_cap"); st = jstr(s, "status"); e = jnum(s, "end"); ec = jnum(s, "end_cap")
+      o = jnum(s, "on_s"); f = jnum(s, "off_s"); ma = jnum(s, "ma"); t10 = jnum(s, "t10"); src = jstr(s, "src"); nx = (k < n) ? S[k+1] : 0
+      if (u && !jnum(s, "ns")) { lcT = u; lcC = uc } else if (u && !lcT) { lcT = u; lcC = uc }
+      if (st == "charging" && k == n) { cur = id[k]; lcT = now; lcC = cap; e = now; ec = cap; sec = now - S[k]; o = f = 0; ma = -1; t10 = -999; src = "live" }
+      else if (st == "discharging" && k == n) {
+        cur = id[k]; e = 0; ec = cap; sec = now - u; src = "live"; ma = -1; t10 = -999; o = f = 0
+        if (id[k] == cid && act + 0) {
+          o = don + (scr + 0 ? ext : 0); f = dof + (scr + 0 ? 0 : ext)
+          if (dmat + 0 > 0) ma = dmas / dmat
+          if (dtn + 0 > 0) t10 = dts / dtn
+        }
+      } else {
+        if (!u) continue
+        if (!e) e = nx ? nx : u
+        if (e <= u) continue                                   # no time passed: a leftover of two loggers on one file
+        sec = e - u; st = "completed"
+      }
+      if (sec < 0) sec = 0
+      if (n - k >= 60 || (e && e < mid - 6 * 86400)) continue
+      gap = (st == "charging" || src == "none") ? 0 : sec - o - f; if (gap < 0) gap = 0
+      out = out sprintf("%s{\"id\":%d,\"start\":%d,\"start_cap\":%d,\"ns\":%d,\"unplug\":%d,\"unplug_cap\":%d,\"end\":%d,\"end_cap\":%d,\"st\":\"%s\",\"sec\":%d,\"on\":%d,\"off\":%d,\"used\":%d,\"ma\":%d,\"t\":%.1f,\"gap\":%d,\"src\":\"%s\"}", \
+        (out == "" ? "" : ","), id[k], S[k], sc, jnum(s, "ns"), u, uc, e, ec, st, sec, o, f, (u && uc > ec) ? uc - ec : 0, ma, (t10 > -300) ? t10 / 10 : -99, gap, src)
+    }
+    b = ""
+    for (x = 0; x < 24; x++) {                    # an hour belongs to the latest session that fills a good part of it
+      h = mid + x * 3600; he = h + 3600; if (he > now) he = now; best = 0; own = 0
+      for (k = 1; k <= n; k++) {
+        lo = (S[k] > h) ? S[k] : h; hi = (k < n && S[k+1] < he) ? S[k+1] : he; ov = hi - lo
+        if (ov > 0 && (ov >= best || ov >= (he - h) * 0.4)) { best = ov; own = id[k] }
+      }
+      if (on[x] + of[x] > 3600) { q = 3600 / (on[x] + of[x]); on[x] *= q; of[x] *= q }
+      b = b sprintf("%s{\"h\":%d,\"has\":%d,\"p\":%d,\"c\":%d,\"on\":%d,\"off\":%d,\"d\":%d,\"ma\":%d,\"sid\":%d}", (x ? "," : ""), h, has[x] + 0, (x in p) ? p[x] : -1, c[x] + 0, on[x] + 0, of[x] + 0, d[x] + 0, mat[x] ? mas[x] / mat[x] : -1, own)
+    }
+    w = ""
+    for (x = -6; x <= 0; x++) {
+      w = w sprintf("%s{\"d\":%d,\"has\":%d,\"on\":%d,\"off\":%d,\"u\":%d,\"ma\":%d,\"t\":%.1f}", (x > -6 ? "," : ""), mid + x * 86400, dh[x] + 0, don_[x] + 0, dof_[x] + 0, dd[x] + 0, dmat_[x] ? dmas_[x] / dmat_[x] : -1, dtn_[x] ? dts_[x] / dtn_[x] / 10 : -99)
+      wo += don_[x]; wf += dof_[x]; wd += dd[x]; wm += dmas_[x]; wt += dmat_[x]; wq += dts_[x]; wn += dtn_[x]
+    }
+    printf "{\"v\":2,\"ts\":%d,\"log\":%d,\"last\":%d,\"cap\":%d,\"pl\":%d,\"cur\":%d,\"lc\":[%d,%d],", now, log_ + 0, lp, cap, pl, cur, lcT, lcC
+    printf "\"day\":{\"on\":%d,\"off\":%d,\"u\":%d,\"ma\":%d,\"t\":%.1f},", don_[0], dof_[0], dd[0], dmat_[0] ? dmas_[0] / dmat_[0] : -1, dtn_[0] ? dts_[0] / dtn_[0] / 10 : -99
+    printf "\"wk\":{\"on\":%d,\"off\":%d,\"u\":%d,\"ma\":%d,\"t\":%.1f},", wo, wf, wd, wt ? wm / wt : -1, wn ? wq / wn / 10 : -99
+    printf "\"cs\":[%s],\"bars\":[%s],\"dbars\":[%s]}\n", out, b, w
+  }' "$HOURS" "$CSESS")
 
-SESS=""
-if [ -r "$DHIST" ]; then
-  SESS=$(tail -n 8 "$DHIST" | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) printf "%s%s", a[i], (i>1?",":"")}')
+case "$OUT" in "{"*"]}") ;; *) echo "DRAIN_ERROR: no output" >&2; exit 1 ;; esac
+if [ "$1" = "save" ]; then
+  echo "$OUT" > "$DATA_DIR/drain.json.$$.tmp" && mv -f "$DATA_DIR/drain.json.$$.tmp" "$DATA_DIR/drain.json"
+  [ -d "$WEB_DIR" ] && cp -f "$DATA_DIR/drain.json" "$WEB_DIR/drain.json.$$.tmp" 2>/dev/null && mv -f "$WEB_DIR/drain.json.$$.tmp" "$WEB_DIR/drain.json"
 fi
-
-HEAD=$(awk -v act="$DS_ACTIVE" -v st="$DS_START_TS" -v sc="$DS_START_CAP" -v lt="$DS_LAST_TS" -v lc="$DS_LAST_CAP" \
-  -v ons="$DS_ON_S" -v offs="$DS_OFF_S" -v onp="$DS_ON_P" -v offp="$DS_OFF_P" -v mas="$DS_MA_SUM" -v ts_="$DS_T_SUM" -v n="$DS_N" 'BEGIN {
-  el = lt - st; rate = (act == 1 && el >= 360) ? (sc - lc) / (el / 3600.0) : -1
-  onr = (ons >= 300) ? onp / (ons / 3600.0) : -1
-  offr = (offs >= 300) ? offp / (offs / 3600.0) : -1
-  ma = (n > 0) ? mas / n : 0; tp = (n > 0) ? ts_ / n / 10.0 : 0
-  printf "\"active\":%d,\"since\":%d,\"from\":%d,\"cap\":%d,\"rate\":%.2f,\"on_rate\":%.2f,\"off_rate\":%.2f,\"ma\":%d,\"temp\":%.1f", act, st, sc, lc, rate, onr, offr, ma, tp }')
-
-# ---- v4.6: screen on / off DURATIONS + hourly / daily data for the BATTERY MONITOR card (from hours.log) ----
-HRS_F="$DATA_DIR/hours.log"
-SEC_MID=$(date +%H" "%M" "%S | awk '{ printf "%d", $1*3600 + $2*60 + $3 }')
-MID0=$((NOW - SEC_MID))
-S24=$(tail -n 1500 "$LOG" | awk -v now="$NOW" '{ ts = $1; scr = $5
-    if (pts > 0 && ts >= now - 86400 && ts <= now + 60 && ts - pts > 0 && ts - pts <= 21600) { if (pscr == 1) on += ts - pts; else off += ts - pts }
-    pts = ts; pscr = scr } END { printf "%d %d", on + 0, off + 0 }')
-EXTRA="{}"
-if [ -s "$HRS_F" ]; then
-  EXTRA=$(awk -v now="$NOW" -v mid="$MID0" -v s24="$S24" 'BEGIN { split(s24, q, " ") }
-    { h = $1; on = $2; off = $3
-      if (h >= mid) { ton += on; toff += off; hh = hh sprintf("%s{\"h\":%d,\"p\":%d,\"c\":%d,\"on\":%d,\"off\":%d}", (nh++ ? "," : ""), h, $4, $5, on, off) }
-      i = (h >= mid) ? 0 : int((mid - h + 86399) / 86400)
-      if (i <= 6) { du[i] += $6; don[i] += on; doff[i] += off; dch[i] = (dch[i] || $5); dcap[i] = $4 }
-      if (i <= 6) { won += on; woff += off } }
-    END { for (i = 6; i >= 0; i--) dd = dd sprintf("%s{\"d\":%d,\"u\":%d,\"on\":%d,\"off\":%d}", (i < 6 ? "," : ""), mid - i * 86400, du[i] + 0, don[i] + 0, doff[i] + 0)
-      printf "{\"day\":{\"on\":%d,\"off\":%d},\"h24\":{\"on\":%d,\"off\":%d},\"wk\":{\"on\":%d,\"off\":%d},\"hrs\":[%s],\"days\":[%s]}", ton + 0, toff + 0, q[1] + 0, q[2] + 0, won + 0, woff + 0, hh, dd }' "$HRS_F")
-fi
-LC=$(tail -n 3000 "$LOG" | awk '$6 == 1 { t = $1; c = $2 } END { printf "[%d,%d]", t + 0, c + 0 }')
-case "$EXTRA" in "{"*"}") ;; *) EXTRA="{}" ;; esac
-
-OUT="{\"ts\":$NOW,$HEAD,\"hours\":[$HOURS],\"sessions\":[$SESS],\"lc\":$LC,\"mon\":$EXTRA}"
-printf '%s\n' "$OUT" > "$DATA_DIR/drain.json.tmp" 2>/dev/null && mv -f "$DATA_DIR/drain.json.tmp" "$DATA_DIR/drain.json" 2>/dev/null
-if [ -d "$WEB_DIR" ]; then
-  printf '%s\n' "$OUT" > "$WEB_DIR/drain.json.tmp" 2>/dev/null && mv -f "$WEB_DIR/drain.json.tmp" "$WEB_DIR/drain.json" 2>/dev/null
-fi
-exit 0
+echo "$OUT"

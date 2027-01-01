@@ -1,48 +1,22 @@
 #!/system/bin/sh
-# --- environment hardening (KernelSU / KSU-Next / APatch / Magisk WebUI exec has a minimal PATH) ---
-for _d in /data/adb/ksu/bin /data/adb/ap/bin /data/adb/magisk /system/bin /system/xbin /vendor/bin; do
-  case ":$PATH:" in *":$_d:"*) ;; *) [ -d "$_d" ] && PATH="$PATH:$_d" ;; esac
-done
-export PATH
-# Android toolbox/toybox may not ship a usable awk; prefer a root-manager busybox when present.
-_BB=""
-for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
-  [ -x "$_b" ] && { _BB="$_b"; break; }
-done
-if [ -n "$_BB" ]; then
-  awk() { "$_BB" awk "$@"; }
-elif ! command -v awk >/dev/null 2>&1; then
-  awk() { echo "AWK_MISSING" >&2; return 127; }
-fi
+# Starts the logger if it is not running. Safe to call at any time.
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-DATA_DIR="${DATA_DIR:-/data/adb/oplus_batt_pro}"
-mkdir -p "$DATA_DIR/bin" 2>/dev/null
+. "$SCRIPT_DIR/lib_common.sh"
+is_daemon_alive && exit 0
 
-# Always refresh cached scripts from the currently mounted module.
-# Older builds left stale scripts in DATA_DIR, which could mask this version.
-if [ -f "$SCRIPT_DIR/get_stats.sh" ]; then
+# Keep the persistent copy in step. New file + rename: a shell that is still reading the
+# old script must never see its file change underneath it.
+if [ "$SCRIPT_DIR" != "$DATA_DIR/bin" ]; then
   mkdir -p "$DATA_DIR/bin" 2>/dev/null
-  cp -f "$SCRIPT_DIR/"*.sh "$DATA_DIR/bin/" 2>/dev/null
-  chmod 0755 "$DATA_DIR/bin/"*.sh 2>/dev/null
+  for _f in "$SCRIPT_DIR"/*.sh; do
+    _b=${_f##*/}
+    cmp -s "$_f" "$DATA_DIR/bin/$_b" 2>/dev/null && continue
+    cp -f "$_f" "$DATA_DIR/bin/$_b.new" 2>/dev/null && chmod 0755 "$DATA_DIR/bin/$_b.new" && mv -f "$DATA_DIR/bin/$_b.new" "$DATA_DIR/bin/$_b"
+  done
 fi
+D="$DATA_DIR/bin/pwr_daemon.sh"; [ -f "$D" ] || D="$SCRIPT_DIR/pwr_daemon.sh"
 
-DAEMON_SCRIPT="$DATA_DIR/bin/pwr_daemon.sh"
-[ ! -f "$DAEMON_SCRIPT" ] && DAEMON_SCRIPT="$SCRIPT_DIR/pwr_daemon.sh"
-
-if [ -f "$DATA_DIR/daemon.pid" ]; then
-  OLD_PID=$(cat "$DATA_DIR/daemon.pid" 2>/dev/null | tr -d '\r\n ')
-  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
-    if grep -q "pwr_daemon" "/proc/$OLD_PID/cmdline" 2>/dev/null; then
-      exit 0
-    fi
-  fi
-fi
-
-if command -v setsid >/dev/null 2>&1; then
-  setsid sh "$DAEMON_SCRIPT" </dev/null >/dev/null 2>&1 &
-elif command -v nohup >/dev/null 2>&1; then
-  nohup sh "$DAEMON_SCRIPT" </dev/null >/dev/null 2>&1 &
-else
-  (trap '' HUP; sh "$DAEMON_SCRIPT" </dev/null >/dev/null 2>&1) &
-fi
+if command -v setsid >/dev/null 2>&1; then setsid sh "$D" </dev/null >/dev/null 2>&1 &
+elif command -v nohup >/dev/null 2>&1; then nohup sh "$D" </dev/null >/dev/null 2>&1 &
+else (trap '' HUP; sh "$D" </dev/null >/dev/null 2>&1) & fi
 exit 0
